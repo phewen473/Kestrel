@@ -1,5 +1,12 @@
 # Kestrel specification changelog
 
+## 0.44R3 (draft) - November 30, 2026
+
+Fix to the reference program; nothing sent changes, and 0.44R3 works with 0.44, 0.44R1 and 0.44R2.
+
+- Install now: on November 29 a test station downloaded and checked 0.44R2, but Windows (the station's antivirus, Bitdefender) would not let Kestrel start the hidden PowerShell helper. The error was never shown, so Kestrel neither installed nor closed. Kestrel now starts the downloaded setup program itself (`/S /WAITPID=<process> /RESTART`); the setup program waits up to 5 minutes for Kestrel to close, installs, and starts Kestrel again with the same options (read from `kestrel_restart.txt`). Every step goes to `update_log.txt` beside the download. If the setup program cannot be started, Kestrel says so in the Activity log and a message box, and keeps running.
+- Stations on 0.44R1 or 0.44R2 install 0.44R3 by hand once (their Install now uses the blocked helper).
+
 ## 0.44R2 (draft) - November 29, 2026
 
 Fix to the reference program; nothing sent changes, and 0.44R2 works with 0.44 and 0.44R1.

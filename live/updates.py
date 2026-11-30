@@ -14,7 +14,7 @@ import hashlib  # SHA-256 of the downloaded setup program
 import json  # the releases list is JSON
 import os  # file paths
 import re  # reading version numbers out of names
-import subprocess  # starting the helper script
+import subprocess  # starting the setup program
 import tempfile  # where the setup program is downloaded
 import time  # when the last check was
 import urllib.request  # talking to GitHub
@@ -182,82 +182,57 @@ def install_folder():  # where a per-user install puts Kestrel (since 0.42)
     return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "Programs", "Kestrel")  # the usual place for programs installed for one user
 
 
-HELPER_WAIT_S = 300  # how long the helper waits for Kestrel to close before giving up and installing nothing (since 0.44R1)
+SETUP_WAIT_S = 300  # how long the setup program waits for Kestrel to close before giving up and installing nothing (since 0.44R3)
+RESTART_FILE = "kestrel_restart.txt"  # beside the download: the options Kestrel was running with, read by the setup program to start it again (since 0.44R3)
+LOG_FILE = "update_log.txt"  # beside the download: what the update did, written by Kestrel and then by the setup program
 
 
-def _ps_quote(text):  # a PowerShell single-quoted string
-    """Return `text` as a PowerShell single-quoted string literal (a quote inside is doubled, as PowerShell requires)."""
-    return "'" + str(text).replace("'", "''") + "'"  # quoted, with any apostrophe in a path doubled
+def note(folder, text):  # one dated line in the update log
+    """Add `text` to update_log.txt in `folder`, with the date and time first. Never raises: the log is only a record."""
+    try:  # the folder may refuse
+        with open(os.path.join(folder, LOG_FILE), "a", encoding="utf-8") as handle:  # added to the end
+            handle.write(time.strftime("%Y-%m-%d %H:%M:%S ") + text + "\r\n")  # one line, Windows line ending
+    except OSError:  # could not write
+        pass  # harmless
 
 
-def helper_script(pid, setup, program, arguments=(), name="Kestrel", wait_s=HELPER_WAIT_S):  # the PowerShell script that installs once Kestrel has closed
-    """Return the text of a PowerShell script that waits for process `pid` (named `name`) to end, runs `setup`
-    silently, and starts `program` with `arguments`. Every line carries a comment saying what it does.
-
-    Until 0.44R1 this was a batch file whose `tasklist | find` check hung for ever in the detached, console-less
-    process Kestrel starts it in (and whose `timeout` cannot run there at all), so the update stopped at
-    "waiting for Kestrel to close". PowerShell asks Windows about the process directly: no pipe, no console."""
-    log = os.path.join(os.path.dirname(setup), "update_log.txt")  # what happened, in case anyone asks
-    listed = ", ".join(_ps_quote(argument) for argument in arguments)  # the arguments, each quoted, for a PowerShell list
-    return "\r\n".join([  # Windows line endings
-        "# Kestrel update helper: waits for Kestrel to close, installs the new version, starts Kestrel again.",  # what this file is
-        f"$log = {_ps_quote(log)}  # the record of what this helper did",  # where the log goes
-        "function Say($text) { Add-Content -LiteralPath $log -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' ' + $text) }  # one dated line in the log",  # the logging helper
-        f"Set-Content -LiteralPath $log -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' waiting for Kestrel (process {int(pid)}) to close')  # start a fresh log",  # first line
-        f"$deadline = (Get-Date).AddSeconds({int(wait_s)})  # give up if Kestrel has not closed by then",  # the limit
-        f"while ($true) {{  # look until Kestrel has gone",  # the waiting loop
-        f"  $running = Get-Process -Id {int(pid)} -ErrorAction SilentlyContinue  # the process with Kestrel's number, if any",  # ask Windows
-        f"  if (-not $running -or $running.ProcessName -ne {_ps_quote(name)}) {{ break }}  # gone (or the number now belongs to another program): carry on",  # done waiting
-        "  if ((Get-Date) -gt $deadline) { Say 'Kestrel did not close; nothing was installed'; exit 1 }  # never install over a running Kestrel",  # the limit reached
-        "  Start-Sleep -Milliseconds 500  # wait half a second and look again",  # pause
-        "}  # end of the waiting loop",  # loop end
-        "Start-Sleep -Seconds 1  # let Windows release Kestrel's files",  # a moment for file handles
-        f"$setup = {_ps_quote(setup)}  # the downloaded and checked setup program",  # the installer
-        "Say ('installing ' + $setup)  # log it",  # log
-        "try {  # the setup program may fail to start",  # guard
-        "  $run = Start-Process -FilePath $setup -ArgumentList '/S' -Wait -PassThru  # run it silently (NSIS's /S) and wait for it",  # install
-        "  Say ('setup finished with code ' + $run.ExitCode)  # log the result",  # result
-        "} catch {  # it could not be run",  # failure
-        "  Say ('setup could not be run: ' + $_.Exception.Message)  # log why",  # reason
-        "}  # end of the guard",  # guard end
-        f"$program = {_ps_quote(program)}  # the installed Kestrel",  # the program
-        f"$arguments = @({listed})  # the options Kestrel was running with (its profile)",  # same options
-        "try {  # start Kestrel again, whatever version is now installed",  # guard
-        "  if ($arguments.Count -gt 0) { Start-Process -FilePath $program -ArgumentList $arguments } else { Start-Process -FilePath $program }  # started, with the same options",  # restart
-        "  Say 'Kestrel started again'  # log it",  # log
-        "} catch {  # it could not be started",  # failure
-        "  Say ('Kestrel could not be started: ' + $_.Exception.Message)  # log why",  # reason
-        "}  # end of the guard",  # guard end
-        "Remove-Item -LiteralPath $PSCommandPath -ErrorAction SilentlyContinue  # this helper deletes itself when done",  # tidy up
-        ""])  # a final line ending
+def setup_command(pid, setup):  # how Kestrel starts the downloaded setup program for an update
+    """Return the command that runs `setup` silently (NSIS's /S) and has it wait for process `pid` to end, then start
+    Kestrel again (/RESTART), before and after installing. The setup program does the waiting itself (since 0.44R3)."""
+    return [setup, "/S", f"/WAITPID={int(pid)}", "/RESTART"]  # NSIS reads /S itself; /WAITPID and /RESTART are Kestrel's own options
 
 
-def powershell_exe():  # Windows PowerShell, by its full path
-    """Return the full path of Windows PowerShell 5.1, which every Windows 10 and 11 has, or plain powershell.exe."""
-    path = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")  # the usual place
-    return path if os.path.exists(path) else "powershell.exe"  # found, or let Windows search for it
+def start_setup(pid, setup, arguments=()):  # hand the update over to the setup program, apart from Kestrel
+    """Write the restart options beside `setup`, then start it so it waits for Kestrel (process `pid`) to close,
+    installs, and starts Kestrel again with `arguments`. Return the command used. Raises OSError if Windows will not
+    start it (the caller says so and keeps Kestrel running).
 
-
-def start_helper(pid, setup, program, arguments=(), name="Kestrel"):  # write the helper and start it, apart from Kestrel
-    """Write the helper script beside the setup program and start it so it outlives Kestrel. Return its path."""
-    path = os.path.join(os.path.dirname(setup), "kestrel_update.ps1")  # beside the download
-    old = os.path.join(os.path.dirname(setup), "kestrel_update.cmd")  # the batch helper used until 0.44R1
-    if os.path.exists(old):  # left behind by an update that hung
-        try:  # it may be locked
-            os.remove(old)  # tidied away
-        except OSError:  # still in use
+    Until 0.44R3 a hidden PowerShell script did the waiting. Some antivirus programs (Bitdefender on one test station)
+    refuse to let an unsigned program start a hidden PowerShell, so the update stopped before it began. The setup
+    program is an ordinary installer and does all of it itself: no script, no PowerShell, no command window."""
+    folder = os.path.dirname(setup)  # the download folder
+    for old in ("kestrel_update.ps1", "kestrel_update.cmd"):  # helpers used until 0.44R3
+        try:  # it may be locked or already gone
+            os.remove(os.path.join(folder, old))  # tidied away
+        except OSError:  # still there or never there
             pass  # harmless: it is never run again
-    with open(path, "w", encoding="utf-8-sig", newline="") as handle:  # UTF-8 with a byte-order mark, so Windows PowerShell reads any non-ASCII path right
-        handle.write(helper_script(pid, setup, program, arguments, name))  # the script
-    command = [powershell_exe(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", path]  # run the script once, hidden, without the user's profile
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)  # its own hidden console (not DETACHED_PROCESS: a process with no console cannot run console tools reliably), and Ctrl+C in Kestrel never reaches it
-    breakaway = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)  # leave any job Kestrel was started in, so closing Kestrel cannot end the helper
-    quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)  # real (empty) standard handles, none of Kestrel's
+    with open(os.path.join(folder, RESTART_FILE), "w", encoding="utf-8") as handle:  # the options, for the setup program
+        handle.write(subprocess.list2cmdline(list(arguments)))  # one line, quoted as Windows expects ("" when there are none)
+    with open(os.path.join(folder, LOG_FILE), "w", encoding="utf-8") as handle:  # a fresh log for this update
+        handle.write(time.strftime("%Y-%m-%d %H:%M:%S ") + f"Kestrel (process {int(pid)}) starting {os.path.basename(setup)}\r\n")  # first line
+    command = setup_command(pid, setup)  # the command
+    flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)  # Ctrl+C in Kestrel never reaches it
+    breakaway = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)  # leave any job Kestrel was started in, so closing Kestrel cannot end it
+    quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True, cwd=folder)  # none of Kestrel's handles; run from the download folder
     try:  # first with the breakaway
         subprocess.Popen(command, creationflags=flags | breakaway, **quiet)  # started
-    except OSError:  # Kestrel is in a job that does not allow breaking away
-        subprocess.Popen(command, creationflags=flags, **quiet)  # started without it
-    return path  # for the log
+    except OSError:  # refused (for example a job that does not allow breaking away)
+        try:  # once more without it
+            subprocess.Popen(command, creationflags=flags, **quiet)  # started
+        except OSError as problem:  # Windows (or an antivirus) would not start it
+            note(folder, f"the setup program could not be started: {problem}")  # recorded
+            raise  # the caller tells the operator
+    return command  # for the log
 
 
 def now():  # the time, for the last-check record

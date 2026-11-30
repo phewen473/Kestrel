@@ -5227,9 +5227,15 @@ class Panel:  # the control panel window
                 label.configure(text="Downloaded and checked. Installing when the contact ends and nothing is being sent...")  # say what it waits for
             self.root.after(2000, lambda: self.update_install_poll(offer))  # look again shortly
             return  # not yet
-        program = os.path.join(updates.install_folder(), "Kestrel.exe")  # where the new version will be
-        me = os.path.splitext(os.path.basename(sys.executable))[0]  # this program's process name (Kestrel when installed), so the helper never mistakes another program for it (since 0.44R1)
-        updates.start_helper(os.getpid(), self.update_path, program, sys.argv[1:], name=me)  # the helper waits for this program to close, installs, starts it again
+        try:  # Windows, or an antivirus, may refuse to start it
+            updates.start_setup(os.getpid(), self.update_path, sys.argv[1:])  # the setup program waits for this Kestrel to close, installs, and starts it again (since 0.44R3)
+        except Exception as problem:  # anything at all: never fail silently (0.44R1 and 0.44R2 did, when PowerShell was blocked)
+            reason = str(problem) or problem.__class__.__name__  # what went wrong
+            self.say(f"update: the setup program could not be started: {reason}. Kestrel keeps running; install {os.path.basename(self.update_path)} by hand from {os.path.dirname(self.update_path)}")  # in the Activity log
+            if shown:  # the notice is open
+                label.configure(text=f"Not installed: the setup program could not be started ({reason}).")  # say why
+            messagebox.showerror("Kestrel", f"The update was downloaded and checked, but Windows (or an antivirus program) would not start the setup program:\n{reason}\n\nKestrel keeps running. To install by hand, close Kestrel and run:\n{self.update_path}", parent=self.root)  # told plainly
+            return  # Kestrel stays open
         self.say(f"update: installing Kestrel {offer['version']}; Kestrel will start again by itself")  # in the Activity log
         self.close()  # save everything, release the radio, close
 

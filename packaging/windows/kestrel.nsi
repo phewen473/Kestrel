@@ -4,6 +4,12 @@
 ;   /DCOMMIT=abc1234 the source commit it was built from
 ;   /DSRC=<folder>   the finished program folder to install (dist\Kestrel)
 ;   /DOUT=<file>     the setup program to write
+;
+; Kestrel's own update uses two more options (since 0.44R3; before that a PowerShell helper did this, and some
+; antivirus programs blocked it):  Kestrel-Setup-x.exe /S /WAITPID=1234 /RESTART
+;   /WAITPID=n  wait (up to 5 minutes) for process n, the running Kestrel, to close before installing; install nothing if it does not
+;   /RESTART    when installed, start Kestrel again with the options in kestrel_restart.txt beside this setup program
+; Each step is written to update_log.txt beside this setup program.
 ; It installs Kestrel for the current user under %LOCALAPPDATA%\Programs\Kestrel (since 0.42; no administrator
 ; rights needed, so Kestrel can update itself), adds Start-menu entries (and a desktop shortcut if chosen), and
 ; registers an uninstaller under Apps. An older all-users copy in Program Files is offered for removal.
@@ -12,6 +18,11 @@
 Unicode true                                   ; Unicode text throughout
 !include "MUI2.nsh"                            ; the standard modern installer pages
 !include "x64.nsh"                             ; tests for 64-bit Windows
+!include "LogicLib.nsh"                        ; ${If} and friends
+!include "FileFunc.nsh"                        ; reading options from the command line (GetParameters, GetOptions)
+
+Var WaitPid                                    ; an update: the Kestrel process to wait for before installing (since 0.44R3)
+Var Restart                                    ; an update: start Kestrel again when done (1) or not (0)
 
 Name "Kestrel ${VERSION}"                      ; the name shown in the installer
 OutFile "${OUT}"                               ; the setup program to write
@@ -40,12 +51,82 @@ BrandingText "Kestrel ${VERSION} (${COMMIT})"  ; shown at the bottom of each pag
 !insertmacro MUI_UNPAGE_INSTFILES              ; uninstall: the removing
 !insertmacro MUI_LANGUAGE "English"            ; the installer's language
 
+Function UpdateLog                             ; add the line on the stack to update_log.txt beside this setup program (updates only)
+  Exch $0                                      ; the line
+  Push $1                                      ; saved
+  Push $2                                      ; saved
+  Push $3                                      ; saved
+  Push $4                                      ; saved
+  Push $5                                      ; saved
+  Push $6                                      ; saved
+  System::Call '*(&i2,&i2,&i2,&i2,&i2,&i2,&i2,&i2) p .r1'  ; room for a SYSTEMTIME
+  System::Call 'kernel32::GetLocalTime(p r1)'  ; the local date and time
+  System::Call '*$1(&i2 .r2, &i2 .r3, &i2, &i2 .r4, &i2 .r5, &i2 .r6, &i2 .r7, &i2)'  ; year, month, day, hour, minute, second
+  System::Free $1                              ; given back
+  IntFmt $3 "%02d" $3                          ; month, two digits
+  IntFmt $4 "%02d" $4                          ; day, two digits
+  IntFmt $5 "%02d" $5                          ; hour, two digits
+  IntFmt $6 "%02d" $6                          ; minute, two digits
+  IntFmt $7 "%02d" $7                          ; second, two digits
+  FileOpen $1 "$EXEDIR\update_log.txt" a       ; the log, to add to
+  ${If} $1 != ""                               ; it opened
+    FileSeek $1 0 END                          ; at its end
+    FileWrite $1 "$2-$3-$4 $5:$6:$7 $0$\r$\n"  ; one dated line
+    FileClose $1                               ; done
+  ${EndIf}                                     ; (a log that will not open is not a reason to stop)
+  Pop $6                                       ; restored
+  Pop $5                                       ; restored
+  Pop $4                                       ; restored
+  Pop $3                                       ; restored
+  Pop $2                                       ; restored
+  Pop $1                                       ; restored
+  Pop $0                                       ; restored
+FunctionEnd
+
+!macro Log text                                ; write one line to the update log, only during Kestrel's own update
+  ${If} $WaitPid != ""                         ; an update started by Kestrel
+    Push "${text}"                             ; the line
+    Call UpdateLog                             ; written
+  ${EndIf}                                     ; an ordinary install writes no log
+!macroend
+
+Function WaitForKestrel                        ; an update: wait for the running Kestrel to close (since 0.44R3)
+  !insertmacro Log "setup waiting for Kestrel (process $WaitPid) to close"  ; recorded
+  System::Call 'kernel32::OpenProcess(i 0x00100000, i 0, i $WaitPid) p .r0'  ; SYNCHRONIZE access to that process; 0 if it has already gone
+  ${If} $0 P<> 0                               ; it is still there
+    System::Call 'kernel32::WaitForSingleObject(p r0, i 300000) i .r1'  ; wait for it to end, at most 5 minutes
+    System::Call 'kernel32::CloseHandle(p r0)'  ; given back
+    ${If} $1 <> 0                              ; it did not end in time (or the wait failed)
+      !insertmacro Log "Kestrel did not close within 5 minutes; nothing was installed"  ; recorded
+      SetErrorLevel 3                          ; the reason, for anyone who asks
+      Quit                                     ; never install over a running Kestrel
+    ${EndIf}                                   ; it ended
+  ${EndIf}                                     ; gone
+  Sleep 1500                                   ; let Windows release Kestrel's files and the radio's port
+  !insertmacro Log "Kestrel has closed; installing Kestrel ${VERSION}"  ; recorded
+FunctionEnd
+
 Function .onInit                               ; before anything is shown
   ${IfNot} ${RunningX64}                       ; 32-bit Windows
     MessageBox MB_ICONSTOP "Kestrel needs 64-bit Windows 10 or 11."  ; cannot run there
     Abort                                      ; stop
   ${EndIf}
   SetRegView 64                                ; use the 64-bit registry
+  ${GetParameters} $R0                         ; this setup program's own options
+  ${GetOptions} $R0 "/WAITPID=" $WaitPid       ; an update from Kestrel names the process to wait for
+  ${If} ${Errors}                              ; not given
+    StrCpy $WaitPid ""                         ; an ordinary install
+  ${EndIf}                                     ; read
+  ClearErrors                                  ; fresh for the next test
+  StrCpy $Restart 0                            ; not unless asked
+  ${GetOptions} $R0 "/RESTART" $R1             ; start Kestrel again afterwards?
+  ${IfNot} ${Errors}                           ; asked
+    StrCpy $Restart 1                          ; yes
+  ${EndIf}                                     ; read
+  ClearErrors                                  ; fresh again
+  ${If} $WaitPid != ""                         ; an update started by Kestrel
+    Call WaitForKestrel                        ; wait for it to close first (quits if it never does)
+  ${EndIf}                                     ; ready to install
   ReadRegStr $1 HKLM "Software\Kestrel" "InstallDir"  ; an all-users copy installed by 0.41 or earlier, if any
   ${If} $1 != ""                               ; there is one
   ${AndIf} ${FileExists} "$1\Uninstall.exe"     ; and its uninstaller is still there
@@ -78,6 +159,39 @@ Section "Kestrel (required)" SecMain           ; the program itself
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Kestrel" "NoModify" 1  ; no "change" button
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Kestrel" "NoRepair" 1  ; no "repair" button
 SectionEnd
+
+Function .onInstSuccess                        ; the files are in place
+  !insertmacro Log "Kestrel ${VERSION} installed"  ; recorded
+  ${If} $Restart == 1                          ; Kestrel asked to be started again
+    StrCpy $1 ""                               ; its options, if any
+    FileOpen $0 "$EXEDIR\kestrel_restart.txt" r  ; written by Kestrel before it closed
+    ${If} $0 != ""                             ; there is one
+      FileRead $0 $1                           ; its one line
+      FileClose $0                             ; done
+      ${Do}                                    ; drop any line ending at its end (Kestrel writes none, but an edited file may have one)
+        StrCpy $2 $1 1 -1                      ; the last character
+        ${If} $2 == "$\r"                      ; a carriage return
+        ${OrIf} $2 == "$\n"                    ; or a line feed
+          StrCpy $1 $1 -1                      ; removed
+        ${Else}                                ; anything else
+          ${ExitDo}                            ; done
+        ${EndIf}                               ; checked
+      ${Loop}                                  ; look again
+    ${EndIf}                                   ; read
+    SetOutPath "$INSTDIR"                      ; Kestrel starts in its own folder
+    ClearErrors                                ; so a refusal below is this one
+    Exec '"$INSTDIR\Kestrel.exe" $1'           ; started again, with the same options (its profile)
+    ${If} ${Errors}                            ; Windows would not start it
+      !insertmacro Log "Kestrel could not be started again; start it from the Start menu"  ; recorded
+    ${Else}                                    ; started
+      !insertmacro Log "Kestrel started again"  ; recorded
+    ${EndIf}                                   ; done
+  ${EndIf}                                     ; done
+FunctionEnd
+
+Function .onInstFailed                         ; the copying failed
+  !insertmacro Log "installing failed; Kestrel was not started again"  ; recorded
+FunctionEnd
 
 Section "Desktop shortcut" SecDesktop          ; optional
   SetShellVarContext current                   ; for this user
