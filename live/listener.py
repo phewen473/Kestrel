@@ -317,7 +317,7 @@ class Listener:  # the continuous receiver
             body_tones = None  # its body's tones, when known
             if row["fields"] is not None:  # read
                 f = row["fields"]  # the 16 bits
-                header = {"frame_type": (f >> 13) & 7, "size_class": (f >> 8) & 3, "part": (f >> 5) & 7, "parts": ((f >> 2) & 7) + 1, "compressed": bool((f >> 1) & 1), "how": row["how"]}  # its fields
+                header = {"frame_type": (f >> 13) & 7, "size_class": ((f >> 8) & 3) + (4 * (f & 1) if ((f >> 13) & 7) in (0, 1) else 0), "part": (f >> 5) & 7, "parts": ((f >> 2) & 7) + 1, "compressed": bool((f >> 1) & 1), "how": row["how"]}  # its fields
                 bits = np.array([(f >> (15 - b)) & 1 for b in range(16)], dtype=np.uint8)  # as bits again
                 body_tones = _body_total(bits)  # its body length
                 if body_tones is None:  # a chance header from noise

@@ -634,7 +634,7 @@ bool check_header(const double *llrs, int level, uint8_t *bits, bool *marked) { 
     }  /* end of the bits */
     int named = (decoded[3] << 2) | (decoded[4] << 1) | decoded[5];  /* the level the header names */
     int type = (decoded[0] << 2) | (decoded[1] << 1) | decoded[2];  /* the frame type it names */
-    bool spare_ok = decoded[15] == 0 || type == kFrameTypeBeacon;  /* the spare bit is clear, or set on a beacon: power steps before it (since interface 16) */
+    bool spare_ok = decoded[15] == 0 || type == kFrameTypeBeacon || type == 0 || type == 1;  /* the last field bit is clear, or set on a beacon (power steps before it, since interface 16) or on a message frame (a short size, since interface 22) */
     int wanted = crc8_bits(decoded, kHeaderFields);  /* the check value its fields should have */
     bool plain = wanted == check;  /* the first copy's check value */
     bool second = (wanted ^ kHeaderEndMark) == check;  /* or the second copy's, marked */
@@ -692,8 +692,8 @@ KES_API int kes_read_header(const double *x, size_t n, double header_start, doub
         for (int t = 0; t < 2; ++t) {  /* each */
             if (check_header(tries[t], level, bits, &marked) && !marked) {  /* it checked out */
                 int frame_type = (bits[0] << 2) | (bits[1] << 1) | bits[2];  /* the frame type it names */
-                int size_class = (bits[6] << 1) | bits[7];  /* and the size class */
-                if (totals_by_type[frame_type * 4 + size_class] == total) {  /* its own fields give the body length it was read at */
+                int size_class = (bits[15] << 2) | (bits[6] << 1) | bits[7];  /* and the size class, short bit included */
+                if (totals_by_type[frame_type * 8 + size_class] == total) {  /* its own fields give the body length it was read at */
                     return t == 0 ? 2 : 3;  /* "both" or "second" */
                 }  /* end of the agreement */
             }  /* end of the check */
@@ -716,8 +716,8 @@ KES_API int kes_read_header(const double *x, size_t n, double header_start, doub
         for (int t = 0; t < 2; ++t) {  /* each */
             if (check_header(tries[t], level, bits, &marked) && !marked) {  /* it checked out */
                 int frame_type = (bits[0] << 2) | (bits[1] << 1) | bits[2];  /* the frame type it names */
-                int size_class = (bits[6] << 1) | bits[7];  /* and the size class */
-                if (totals_by_type[frame_type * 4 + size_class] == total) {  /* its own fields give the body length it was read at */
+                int size_class = (bits[15] << 2) | (bits[6] << 1) | bits[7];  /* and the size class, short bit included */
+                if (totals_by_type[frame_type * 8 + size_class] == total) {  /* its own fields give the body length it was read at */
                     return t == 0 ? 5 : 6;  /* "end both" or "end first" */
                 }  /* end of the agreement */
             }  /* end of the check */
@@ -1462,7 +1462,7 @@ KES_API int kes_listener_set_tables(KesListener *h, const int *totals_by_type, c
     if (h == nullptr) {  /* nonsense */
         return -1;  /* refuse */
     }  /* end of the check */
-    h->totals_by_type.assign(totals_by_type, totals_by_type + 32);  /* body length by frame type and size class */
+    h->totals_by_type.assign(totals_by_type, totals_by_type + 64);  /* body length by frame type and size class (eight sizes since interface 22) */
     h->body_totals.assign(body_totals, body_totals + nbody);  /* every body length */
     return 0;  /* done */
 }  /* end of kes_listener_set_tables */
@@ -1615,8 +1615,8 @@ KES_API int kes_listener_next(KesListener *h, double *ev) {  /* listener.py _sea
             return 3;  /* the caller notes the try (and the near miss, if ev[6] is 1) */
         }  /* end of no header */
         int frame_type = (item->header[0] << 2) | (item->header[1] << 1) | item->header[2];  /* the frame type it names */
-        int size_class = (item->header[6] << 1) | item->header[7];  /* and the size class */
-        int body = h->totals_by_type[static_cast<size_t>(frame_type * 4 + size_class)];  /* its body length */
+        int size_class = (item->header[15] << 2) | (item->header[6] << 1) | item->header[7];  /* and the size class, short bit included */
+        int body = h->totals_by_type[static_cast<size_t>(frame_type * 8 + size_class)];  /* its body length */
         if (body < 0) {  /* a frame type that does not exist: a chance header from noise */
             h->drop(id);  /* let it go */
             continue;  /* next candidate */

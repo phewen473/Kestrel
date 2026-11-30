@@ -1,6 +1,6 @@
 # Kestrel Technical Description
 
-**Version 0.45 (draft), November 30, 2026.** Version 0.45 changes the signal: grid locators are sent with six characters (Section 5.8, locator coding), in 25 bits instead of 15, so a station's position is known to within about 3 miles instead of about 50. The beacon grows from 101 to 111 bits and the answer from 147 to 157 (1.6 s more at L0, 0.3 s at L2), and the long frame (Section 5.9) from 66 to 76 field bits, 55 tones and 64.2 s instead of 51 and 59.5 s; long notes and the long call-up use the same frame and grow with it (Section 6.16). A station with only four characters set still sends them. **Signal version 0.45: stations running 0.44 or earlier cannot read 0.45 beacons, answers or long frames, nor 0.45 stations theirs; both stations of a contact must run 0.45.** Acknowledgments, acknowledgment bursts, identifications, mail notices and message frames are unchanged. **Version 0.44R3 (draft), November 30, 2026.** Version 0.44R3 fixes the reference program's automatic update only: the setup program now waits for Kestrel to close and starts it again itself, with no PowerShell helper, which some antivirus programs blocked; nothing sent changes and 0.44R3 works with 0.44, 0.44R1 and 0.44R2. **Version 0.44R2 (draft), November 29, 2026.** In first on-air tests since November 18, 2026. Version 0.44R2 fixes acknowledgment bursts in the reference program: the start of every burst was thrown away with the station's own signal (Section 5.11), and a repeated message is now always acknowledged with a frame (Section 6.5); nothing sent changes and 0.44R2 works with 0.44 and 0.44R1. **Version 0.44R1 (draft), November 27, 2026.** Version 0.44R1 fixes the reference program's automatic update only (its helper hung at "waiting for Kestrel to close"); nothing sent changes and 0.44R1 works with 0.44. **Version 0.44 (draft), November 26, 2026.** Version 0.44 changes the signal: the channel report carried by answers and acknowledgment frames now also says how old its measurement is and gives the reporting station's own band noise, its S-meter reading (Section 5.8), so a station can tell a fresh report from one repeated because nothing newer was heard, and "you are weak" from "I am noisy". The answer frame grows from 139 to 147 bits and the acknowledgment frame from 48 to 56. **Signal version 0.44: stations running 0.43 or earlier cannot read 0.44 answers and acknowledgment frames, nor 0.44 stations theirs; both stations of a contact must run 0.44.** Beacons, message frames, acknowledgment bursts, the long beacon, long notes and the long call-up are unchanged. Version 0.43 sent every frame's signature pattern twice, once at the start and once after the body, with the second header copy's check value marked, so a frame whose start has faded away is found from its end (Sections 5.1 and 5.4).
+**Version 0.46 (draft), November 30, 2026.** Version 0.46 changes the signal to make exchanges between two stations quicker: four short frame sizes of 8, 16, 24 and 36 characters (Sections 4, 5.2 and 5.4), so that a short chat line no longer fills a 50-character frame, and a fast acknowledgment burst of 2.16 s (Section 5.11). A station running 0.45 or earlier cannot read a short frame or recognize a fast burst, so both stations of a contact must run 0.46. Version 0.45 changed the signal: grid locators are sent with six characters (Section 5.8, locator coding), in 25 bits instead of 15, so a station's position is known to within about 3 miles instead of about 50. The beacon grows from 101 to 111 bits and the answer from 147 to 157 (1.6 s more at L0, 0.3 s at L2), and the long frame (Section 5.9) from 66 to 76 field bits, 55 tones and 64.2 s instead of 51 and 59.5 s; long notes and the long call-up use the same frame and grow with it (Section 6.16). A station with only four characters set still sends them. **Signal version 0.45: stations running 0.44 or earlier cannot read 0.45 beacons, answers or long frames, nor 0.45 stations theirs; both stations of a contact must run 0.45.** Acknowledgments, acknowledgment bursts, identifications, mail notices and message frames are unchanged. **Version 0.44R3 (draft), November 30, 2026.** Version 0.44R3 fixes the reference program's automatic update only: the setup program now waits for Kestrel to close and starts it again itself, with no PowerShell helper, which some antivirus programs blocked; nothing sent changes and 0.44R3 works with 0.44, 0.44R1 and 0.44R2. **Version 0.44R2 (draft), November 29, 2026.** In first on-air tests since November 18, 2026. Version 0.44R2 fixes acknowledgment bursts in the reference program: the start of every burst was thrown away with the station's own signal (Section 5.11), and a repeated message is now always acknowledged with a frame (Section 6.5); nothing sent changes and 0.44R2 works with 0.44 and 0.44R1. **Version 0.44R1 (draft), November 27, 2026.** Version 0.44R1 fixes the reference program's automatic update only (its helper hung at "waiting for Kestrel to close"); nothing sent changes and 0.44R1 works with 0.44. **Version 0.44 (draft), November 26, 2026.** Version 0.44 changes the signal: the channel report carried by answers and acknowledgment frames now also says how old its measurement is and gives the reporting station's own band noise, its S-meter reading (Section 5.8), so a station can tell a fresh report from one repeated because nothing newer was heard, and "you are weak" from "I am noisy". The answer frame grows from 139 to 147 bits and the acknowledgment frame from 48 to 56. **Signal version 0.44: stations running 0.43 or earlier cannot read 0.44 answers and acknowledgment frames, nor 0.44 stations theirs; both stations of a contact must run 0.44.** Beacons, message frames, acknowledgment bursts, the long beacon, long notes and the long call-up are unchanged. Version 0.43 sent every frame's signature pattern twice, once at the start and once after the body, with the second header copy's check value marked, so a frame whose start has faded away is found from its end (Sections 5.1 and 5.4).
 
 This document is the public technical description of the Kestrel digital mode under FCC rule 97.309(a)(4). It will be updated, with a new version number, whenever the transmitted signal changes.
 
@@ -32,7 +32,8 @@ Kestrel carries short free-text messages over HF radio between amateur stations.
 
 - 7-bit ASCII (values 0-127), including control characters.
 - Maximum 200 characters per message.
-- Four frame sizes (size classes). The sender uses the smallest class that holds the text.
+- Eight frame sizes (size classes): 50, 100, 150 and 200 characters, and since 0.46 four short ones of 8, 16, 24 and 36 characters. The sender uses the smallest class that holds the text.
+- **Short sizes (since 0.46).** A link frame of a short size holds 56, 112, 168 or 252 text bits. A fully addressed frame of a short size holds 92 fewer, as with the other sizes, so only the 24 and 36-character sizes are of use to it (10 and 22 plain characters).
 - **Body contents**, in order: an address block (Section 4.2), the character count (8 bits), the text bits padded with zeros to fill the frame, and a 16-bit check value over everything before it. The body holds 402, 752, 1102 or 1452 bits, whichever kind of frame it is.
 - **Room for text.** A link frame (28-bit address block) holds 350, 700, 1050 or 1400 text bits: 50, 100, 150 or 200 characters of plain text at 7 bits each. A fully addressed frame (120-bit address block) holds 92 fewer: 258, 608, 958 or 1308 text bits, which is 36, 86, 136 or 186 plain characters. A longer message is sent compressed if that makes it fit, and otherwise split into parts (Section 6.8).
 - **Body check value:** CRC-16 with polynomial 0x1021, start value 0xFFFF, no bit reversal and no final inversion (CRC-16/CCITT-FALSE), most significant bit first.
@@ -161,9 +162,21 @@ L1 and L2 were sized so that a full 200-character frame fits the limits of Secti
 
 A faster level (L5) is planned. It needs a different waveform, because tones this short would be too wide: **TBD**.
 
+**Short sizes (since 0.46).** A link frame also comes in four short sizes for chat lines and other short texts. They are coded, interleaved and read exactly as the four sizes above; only the body is shorter.
+
+| Level | 8 chars | 16 chars | 24 chars | 36 chars |
+|---|---|---|---|---|
+| L0 | 38 s | 48 s | 57 s | 72 s |
+| L1 | 13 s | 16 s | 19 s | 24 s |
+| L2 | 8.6 s | 11 s | 13 s | 16 s |
+| L3 | 4.3 s | 5.4 s | 6.4 s | 8.1 s |
+| L4 | 2.1 s | 2.7 s | 3.2 s | 4.0 s |
+
+Their bodies are 108, 164, 220 and 304 bits before coding and 47, 71, 94 and 131 tones with pilots, so a whole frame is 95, 119, 142 or 179 tones. In simulation (50 frames a point at L0, L2 and L4, steady and in moderate fading) the short sizes were read at least as often as the 50-character size at every SNR, so the levels' limits above hold for them.
+
 ### 5.3 Error correction and interleaving
 
-**Body.** The body is protected by a rate-1/2 low-density parity-check (LDPC) code of the repeat-accumulate kind. For k body bits (k = 402, 752, 1102 or 1452) the codeword is the k body bits followed by k parity bits.
+**Body.** The body is protected by a rate-1/2 low-density parity-check (LDPC) code of the repeat-accumulate kind. For k body bits (k = 402, 752, 1102 or 1452, and since 0.46 k = 108, 164, 220 or 304 for the short sizes) the codeword is the k body bits followed by k parity bits.
 
 - There are k parity checks. Every body bit takes part in exactly three checks. Parity bit i takes part in check i and in check i + 1 (the last parity bit only in the last check).
 - So parity bit 0 equals the XOR of the body bits in check 0, and parity bit i equals parity bit i - 1 XOR the body bits in check i.
@@ -189,11 +202,11 @@ The header carries 16 field bits followed by an 8-bit check value:
 |---|---|---|
 | Frame type | 3 | 0 = message in a link frame; 1 = message in a fully addressed frame (Section 4.2); 2 = beacon; 3 = answer; 4 = acknowledgment; 5 = identification; 7 = mail notice (Section 5.8); 6 reserved (never sent: receivers use it to report a long beacon, which has no header, Section 5.9) |
 | Speed level | 3 | 0 to 4 |
-| Size class | 2 | 0 to 3 (body of 402, 752, 1102 or 1452 bits) |
+| Size class | 2 | 0 to 3 (body of 402, 752, 1102 or 1452 bits; with the short-size bit set, of 108, 164, 220 or 304 bits) |
 | Part number | 3 | 0 for the first part |
 | Part count | 3 | number of parts minus one |
 | Compressed | 1 | 1 when the text is compressed |
-| Spare | 1 | 0; in a beacon only, 1 when power steps were sent just before the frame (Section 5.10, since 0.38) |
+| Short sizes / power steps | 1 | In a message frame (types 0 and 1): 1 when the size class names one of the four short sizes (8, 16, 24 or 36 characters; since 0.46). In a beacon: 1 when power steps were sent just before the frame (Section 5.10, since 0.38). In every other frame 0 |
 
 In control frames (types 2 to 5) the size class, part number, part count and compressed fields are sent as 0.
 
@@ -425,6 +438,10 @@ An acknowledgment of a message frame, or the confirmation of a lock, may be sent
 
 A burst carries no channel report beyond the level asked for, and no callsign; the identification rules (Section 6.5) are met by the identification frames as before. The receiving station measures the burst's SNR, fading index and Doppler spread from its known tones as for a frame (Section 5.7).
 
+**Fast burst (since 0.46).** A message frame's acknowledgment may also be sent as a fast burst: the same 24 tone numbers, sent with L2's tones (0.09 s each, 22.2 Hz apart), 2.16 s in all. A station sends its acknowledgments of message frames (received, or send again) as fast bursts when its partner has asked it to send at L3 or L4, which means the partner reads it at about -12 dB or better in a steady signal and -9 dB or better in fading; otherwise, and always for a lock confirmation, it sends the slow burst. The waiting station does not need to know which will come: it looks for both. The fast burst is recognized by rank in the same way, searched in steps of an eighth of its tone and at frequencies no finer than its 2.2 Hz bins, against the same threshold (10,000 searches each of real band noise and white noise put 99.9 % of best scores below 8.1 and 8.2). Measured in real band noise, 100 bursts a point: recognized 96, 93 and 100 times in 100 at -12 dB in slow, typical and fast fading, 95, 100 and 100 at -10 dB, and every time at -8 dB; no wrong verdict in 2,400.
+
+**Searching as the audio arrives (reference program, since 0.46).** The waiting station used to search once, when the latest burst its partner could send would have ended: 18.1 s after its own frame, however early the burst came. It now searches each stretch of possible starts as soon as the whole burst for those starts has arrived, and takes the acknowledgment as soon as a burst is recognized: about 4 s after the frame for a fast burst that began 1.5 s after it, about 12 s for a slow one. Every possible start is still looked at once, so noise is taken for a burst no more often.
+
 ## 6. Link
 
 ### 6.1 Beacon
@@ -490,6 +507,8 @@ The numbers in this section are starting values from simulation, to be tuned on 
 - **Silence.** A locked station that is waiting for its partner and hears nothing for 5 minutes releases the lock.
 - **Keep-alive.** When neither station has traffic and the lock is kept open, the station holding the turn offers it again after 120 seconds of silence.
 - **Identification.** Each station sends an identification frame before any other frame once 9 minutes have passed since it last sent its callsign (a station without the turn in an idle lock sends it all the same), and as its last transmission of the contact with the end-of-contact flag set. A station that receives the closing identification sends its own in return.
+
+- **Quicker exchanges (since 0.46).** A text of up to 36 characters goes in a short frame (Section 5.2), and its acknowledgment is a fast burst when the station sending it has been asked for L3 or L4 (Section 5.11). On a path that carries L4 both ways a chat line of up to 16 characters and its acknowledgment take about 7 s, where a 50-character frame, a 9.6 s burst and the wait for it took about 23 s; at L0 about 60 s instead of 106 s.
 
 ### 6.6 Band starting profiles
 

@@ -1,5 +1,15 @@
 # Kestrel specification changelog
 
+## 0.46 (draft) - November 30, 2026
+
+Signal change for quicker exchanges between two stations. A station running 0.45 or earlier cannot read a short frame or recognize a fast burst; both stations of a contact must run 0.46. Not yet released as an installer and not yet tried on the air.
+
+- **Why.** Measured on the reference program: a 6-character chat line went out in a 50-character frame (88 s at L0, 20 s at L2, 5 s at L4), every acknowledgment burst took 9.6 s whatever the level, and the sending station looked for the burst only once, 18.1 s after its frame. On a good path most of a chat line's time was waiting.
+- **Short frame sizes (Sections 4, 5.2, 5.4).** Four more size classes of 8, 16, 24 and 36 characters, named by the header's size field with its last field bit set (the bit was spare in message frames; in a beacon it still means power steps). Bodies of 108, 164, 220 and 304 bits, whole frames of 95, 119, 142 and 179 tones against 220 for the 50-character size: 38, 48, 57 and 72 s at L0, 2.1 to 4.0 s at L4. Same code, interleaving and pilots. Simulated at L0, L2 and L4, steady and fading, they were read at least as often as the 50-character frame at every SNR.
+- **Fast acknowledgment burst (Section 5.11).** The same 24 tone numbers sent with L2's tones: 2.16 s. Sent for a message frame's acknowledgment when the partner has asked the acknowledging station for L3 or L4; lock confirmations stay slow. Recognized 93 to 100 times in 100 at -12 dB and every time at -8 dB in real band noise, with no wrong verdict in 2,400; same threshold as the slow burst.
+- **Reference program.** The waiting station searches for the burst as the audio arrives and takes it as soon as it is recognized (live/burstwatch.py), instead of once after 18.1 s. Compiled library interface 22 (size classes 0 to 7, body-length table of 64 entries, fast bursts in the compiled station).
+- **What it comes to.** A chat line of up to 16 characters with its acknowledgment: about 7 s at L4 both ways (23 s before), about 60 s at L0 (106 s before). In a simulated contact in moderate fading at 0 dB, four short lines each way took 59 s of traffic.
+
 ## 0.45 (draft) - November 30, 2026
 
 Signal change: grid locators of six characters. Stations running 0.44 or earlier cannot read 0.45 beacons, answers or long frames, nor 0.45 stations theirs; both stations of a contact must run 0.45.

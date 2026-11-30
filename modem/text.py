@@ -25,7 +25,7 @@ def capacity_bits(size_class, frame_type=FRAME_TYPE_LINK):  # how many text bits
 
 def _class_for(nbits, frame_type):  # smallest size class with room for nbits
     """Return the index of the smallest size class holding `nbits` text bits, or None if none does."""
-    for index in range(len(SIZE_CLASSES)):  # try the classes from smallest to largest
+    for index in sorted(range(len(SIZE_CLASSES)), key=SIZE_CLASSES.__getitem__):  # try the classes from smallest to largest (the short ones come last in the list, since 0.46)
         if nbits <= capacity_bits(index, frame_type):  # the bits fit in this class
             return index  # so use it
     return None  # too big for any class
@@ -47,7 +47,7 @@ def choose_packing(text, frame_type=FRAME_TYPE_LINK):  # decide the size class a
     _check(text)  # make sure the text can be sent at all
     plain = _class_for(CHAR_BITS * len(text), frame_type)  # size class needed without compression (None if too big)
     small = _class_for(compressed_bits(text), frame_type)  # size class needed with compression (None if too big)
-    if small is not None and (plain is None or small < plain):  # compression gets the text into a smaller frame, or into a frame at all
+    if small is not None and (plain is None or SIZE_CLASSES[small] < SIZE_CLASSES[plain]):  # compression gets the text into a smaller frame, or into a frame at all
         return small, True  # so compress
     if plain is None:  # too big either way (only possible in a fully addressed frame)
         raise ValueError("message does not fit one frame; split it into parts")  # the planner splits such messages

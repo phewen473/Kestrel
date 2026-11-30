@@ -17,7 +17,6 @@ from modem.params import PREAMBLE_TONES as ALL_PATTERN_TONES, SIGNAL_VERSION  # 
 from modem.params import CONTROL_BITS, FRAME_TYPE_ACK, FRAME_TYPE_ANSWER, FRAME_TYPE_LONG, LONG_LEVEL  # which frame types are control frames, the acknowledgment and answer frame types (since 0.43), and the long beacon's frame type and level number
 
 from .burstwatch import BurstWatch  # listening for an acknowledgment burst (since 0.43)
-from modem.burst import THRESHOLD as BURST_THRESHOLD  # the score a burst must beat, for the log of misses (since 0.44R2)
 from modem.params import FS  # sample rate (since 0.44R2)
 from .busy import ChannelWatch, band_of  # listening before transmitting
 from .listener import Listener, likely_kestrel  # the continuous receiver, and its test for a near miss that is likely a real Kestrel frame
@@ -514,7 +513,7 @@ def run_station(station, source, sink, ptt, say=print, limit_s=None, stay_on=Fal
             score, rival, at = bursts.miss  # the best fit
             rival = rival if np.isfinite(rival) else 0.0  # a lock confirmation has no rival verdict
             bursts.miss = None  # said once
-            stamp(f"no acknowledgment burst recognized (best fit {score:.1f} points at {at:.1f} s, {BURST_THRESHOLD:.1f} needed; best other verdict {rival:.1f})")  # tell the operator
+            stamp(f"no acknowledgment burst recognized (best fit {score:.1f} points at {at:.1f} s, {bursts.miss_needed:.1f} needed; best other verdict {rival:.1f})")  # tell the operator
             if logging:  # a signal log is kept
                 signal_log.note("burst not recognized", best=round(score, 2), rival=round(rival, 2), start_s=round(at, 2))  # kept for the analysis
         if found is not None:  # recognized

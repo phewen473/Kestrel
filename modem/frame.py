@@ -46,7 +46,7 @@ from .params import (  # frame format numbers
     ADDRESS_BITS, BITS_PER_SYMBOL, BODY_CRC_BITS, CALL_BITS, CHAR_BITS, CONTROL_BITS, FRAME_TYPE_ACK, FRAME_TYPE_ADDRESSED,  # (continued)
     FRAME_TYPE_ANSWER, FRAME_TYPE_BEACON, FRAME_TYPE_IDENT, FRAME_TYPE_LINK, FRAME_TYPE_NOTICE, FS,  # (continued)
     HEADER_CRC_BITS, HEADER_FIELD_BITS, HEADER_REPEAT, HOP_BITS, LENGTH_BITS, LEVEL_BITS, LIFE_BITS, LIFE_UNIT_HOURS, LINK_ID_BITS, M_TONES,  # (continued)
-    MAX_PARTS, MSG_ID_BITS, PILOT_EVERY, PILOT_START, PILOT_STEP, PREAMBLE_TONES, REF_BANDWIDTH_HZ, SIZE_CLASSES,  # (continued)
+    MAX_PARTS, MSG_ID_BITS, PILOT_EVERY, PILOT_START, PILOT_STEP, PREAMBLE_TONES, REF_BANDWIDTH_HZ, SHORT_FROM, SIZE_CLASSES,  # (continued)
     HEADER_END_MARK, PATTERN_REPEAT,  # (continued: the second header copy's mark and the pattern's repeat, since 0.43)
 )  # end of the import list
 from .text import bits_to_text, choose_packing, text_to_bits  # message <-> bits
@@ -118,11 +118,11 @@ def _header_bits(frame_type, level, size_class, part, parts, compressed):  # the
     fields = np.concatenate([  # the fields, in order
         int_to_bits(frame_type, 3),  # frame type
         int_to_bits(level, 3),  # speed level
-        int_to_bits(size_class, 2),  # size class
+        int_to_bits(size_class % SHORT_FROM, 2),  # size class (its place among the four ordinary or the four short sizes)
         int_to_bits(part, 3),  # which part of the message this is (0 = first)
         int_to_bits(parts - 1, 3),  # how many parts the message has, minus one
         int_to_bits(int(compressed), 1),  # 1 when the text is compressed
-        int_to_bits(0, 1),  # one spare bit for later use
+        int_to_bits(size_class // SHORT_FROM, 1),  # 1 for one of the short sizes (since signal version 0.46; always 0 on a control frame, except a beacon after power steps)
     ])  # end of the fields
     return np.concatenate([fields, crc8(fields)])  # fields followed by their check value
 
@@ -413,7 +413,7 @@ def _body_total(bits):  # how many body tones a header says follow it
     if frame_type in CONTROL_BITS:  # a beacon, answer, acknowledgment or identification
         return control_layout(frame_type)["total"]  # its fixed body
     if frame_type in ADDRESS_BITS:  # a message frame
-        return body_layout(bits_to_int(bits[6:8]))["total"]  # the body for its size class
+        return body_layout(bits_to_int(bits[6:8]) + SHORT_FROM * int(bits[15]))["total"]  # the body for its size class (a short one when the last field bit is set, since 0.46)
     return None  # no such frame type
 
 
@@ -436,11 +436,11 @@ _TOTALS_BY_TYPE = []  # body length for every frame type and size class (filled 
 
 
 def _totals_by_type():  # the table the compiled header reader uses
-    """Return a list of 32 body lengths, frame type * 4 + size class, -1 where there is no such frame (as _body_total gives them)."""
+    """Return a list of 64 body lengths, frame type * 8 + size class, -1 where there is no such frame (as _body_total gives them; 32 entries, type * 4 + class, until 0.46)."""
     if not _TOTALS_BY_TYPE:  # not worked out yet
         for frame_type in range(8):  # every value the 3-bit field can hold
-            for size_class in range(4):  # every value the 2-bit field can hold
-                bits = np.concatenate([int_to_bits(frame_type, 3), np.zeros(3, dtype=np.uint8), int_to_bits(size_class, 2), np.zeros(8, dtype=np.uint8)])  # a header with just those fields
+            for size_class in range(8):  # every size the 2-bit field and the short bit can name
+                bits = np.concatenate([int_to_bits(frame_type, 3), np.zeros(3, dtype=np.uint8), int_to_bits(size_class % SHORT_FROM, 2), np.zeros(7, dtype=np.uint8), int_to_bits(size_class // SHORT_FROM, 1)])  # a header with just those fields
                 total = _body_total(bits)  # its body length
                 _TOTALS_BY_TYPE.append(-1 if total is None else int(total))  # kept (-1: no such frame)
     return _TOTALS_BY_TYPE  # the table
@@ -464,7 +464,7 @@ def _check_header(llrs, spec):  # decode soft header bits and check them
     check = crc8(bits[:HEADER_FIELD_BITS])  # the check value its fields should have
     plain = np.array_equal(check, bits[HEADER_FIELD_BITS:])  # the first copy's check value?
     marked = np.array_equal(check ^ _MARK_BITS, bits[HEADER_FIELD_BITS:])  # or the second copy's, marked?
-    spare_ok = bits[15] == 0 or bits_to_int(bits[0:3]) == FRAME_TYPE_BEACON  # the spare bit is clear, or set on a beacon: power steps came just before it (since signal version 0.38)
+    spare_ok = bits[15] == 0 or bits_to_int(bits[0:3]) == FRAME_TYPE_BEACON or bits_to_int(bits[0:3]) in ADDRESS_BITS  # the last field bit is clear, or set on a beacon (power steps came just before it, since signal version 0.38) or on a message frame (a short size, since 0.46)
     if (plain or marked) and bits_to_int(bits[3:6]) == spec.number and spare_ok:  # a check value that fits, the pattern's own level named, and the spare bit as allowed
         if marked:  # the second copy
             bits = bits.copy()  # not the decoder's own array
@@ -617,11 +617,11 @@ def _decode_body(x, found, spec, header, prior_llrs, hints=None):  # read the re
     """Return the receiver's report for the frame that `header` describes."""
     result = RxResult(start=found["start"], sync_quality=found["quality"], level=spec.number)  # start the report with what the preamble and header told us
     result.frame_type = bits_to_int(header[0:3])  # first field: frame type
-    result.size_class = bits_to_int(header[6:8])  # third field: size class
+    result.size_class = bits_to_int(header[6:8]) + (SHORT_FROM * int(header[15]) if result.frame_type in ADDRESS_BITS else 0)  # third field: size class (with the last field bit on a message frame: a short size, since 0.46)
     result.part = bits_to_int(header[8:11])  # fourth field: part number
     result.parts = bits_to_int(header[11:14]) + 1  # fifth field: part count
     result.compressed = bool(header[14])  # sixth field: is the text compressed?
-    result.steps = bool(header[15])  # the spare bit: on a beacon, power steps came just before the frame (since signal version 0.38)
+    result.steps = bool(header[15]) and result.frame_type not in ADDRESS_BITS  # the last field bit on a beacon: power steps came just before the frame (since signal version 0.38)
     is_control = result.frame_type in CONTROL_BITS  # a beacon, answer, acknowledgment or identification?
     if not is_control and (result.frame_type not in ADDRESS_BITS or result.part >= result.parts):  # neither a control frame nor a sensible message frame
         result.reason = "unsupported frame"  # say why we stopped

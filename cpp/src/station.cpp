@@ -49,7 +49,8 @@ const double kChoiceSnrFading[5] = {-16.0, -16.0, -14.0, -11.0, -7.0};  /* fadin
 const double kFadeLimit = 0.15;  /* fading index above which a signal is fading (FADE_INDEX_LIMIT) */
 const double kChoiceSnrFast[5] = {-16.0, -17.0, -15.0, -12.0, -9.0};  /* fast-fading readings, by measured Doppler spread (CHOICE_SNR_FAST_DB; until 0.43 MIN_SNR_FAST_FADING_DB) */
 const double kFastSpreadLow = 0.5, kFastSpreadHigh = 2.5;  /* the measured spreads that count as fast fading (FAST_SPREAD_HZ) */
-const int kSizes[4] = {50, 100, 150, 200};  /* size classes in plain characters (SIZE_CLASSES) */
+const int kSizes[8] = {50, 100, 150, 200, 8, 16, 24, 36};  /* size classes in plain characters (SIZE_CLASSES): the four ordinary ones, then the four short ones (since signal version 0.46) */
+const int kBySize[8] = {4, 5, 6, 7, 0, 1, 2, 3};  /* the classes from the smallest to the largest */
 const int kPreambleTones = 12;  /* PREAMBLE_TONES */
 const int kHeaderTones = 24;  /* both header copies (HEADER_SYMBOLS) */
 const int kFrameTones = 2 * kPreambleTones + kHeaderTones;  /* tones in every frame besides its body (frame.py FRAME_TONES, 48): the pattern and a header copy at each end, since signal version 0.43 (36 before, when the pattern was sent once) */
@@ -73,6 +74,9 @@ const double kHeardForCall = 600.0;  /* HEARD_FOR_CALL_S */
 const double kReportEvery = 300.0;  /* REPORT_EVERY_S: a message frame is acknowledged with a burst while the last full report sent is younger than this (since 0.43) */
 const double kStaleReport = 240.0;  /* STALE_REPORT_S: a report whose measurement is at least this old never raises the sending level (since 0.44) */
 const long kBurstSamples = 24 * 4800;  /* an acknowledgment burst: 24 L0 tones (modem/burst.py BURST_TONES, since 0.43) */
+const long kFastBurstSamples = 24 * 1080;  /* a fast burst: 24 L2 tones (modem/burst.py FAST_LEVEL, since signal version 0.46) */
+const long kFastFrom = 3;  /* FAST_FROM: message acknowledgments go as fast bursts when the partner asked this station for this level or a faster one */
+const long kFastLevel = 2;  /* FAST_LEVEL: the level whose tones a fast burst uses */
 const double kAskedKeep = 7200.0;  /* ASKED_KEEP_S: how long the level a station asked for is remembered (since 0.43) */
 const int kWideSlots = 4;  /* WIDE_SLOTS */
 const int kStepUpClean = 2;  /* STEP_UP_CLEAN */
@@ -190,8 +194,9 @@ Json plan_at_level(const std::string &text, long level, bool addressed) {  /* mo
         plan.push(item(text, 0, 1, whole));  /* one frame */
         return plan;  /* done */
     }  /* end of the whole case */
-    int size_class = 0;  /* the largest frame within the limit */
-    for (int c = 0; c < 4; ++c) {  /* each class */
+    int size_class = kBySize[0];  /* the largest frame within the limit (the smallest if none is) */
+    for (int i = 0; i < 8; ++i) {  /* each class, from the smallest */
+        int c = kBySize[i];  /* the next class by size */
         if (frame_seconds(c, level) <= kAirtimePoorCap) {  /* short enough */
             size_class = c;  /* the largest so far */
         }  /* end of the test */
@@ -966,7 +971,7 @@ struct KesStation {  /* its state and rules */
             return kLongSamples;  /* fixed */
         }  /* end of the long beacon */
         if (type == "burst") {  /* an acknowledgment burst (since 0.43) */
-            return kBurstSamples;  /* fixed */
+            return truthy(f.at("fast")) ? kFastBurstSamples : kBurstSamples;  /* fixed: the fast one or the slow one */
         }  /* end of the burst */
         long level = static_cast<long>(f.at("level").as_int());  /* its level */
         if (type == "message" || type == "addressed") {  /* a message frame */
@@ -1038,9 +1043,11 @@ struct KesStation {  /* its state and rules */
 
     Json ack(double now, long msg_id, long part, long status, const char *kind, const Json &expects = Json(), double reply_s = 0.0, bool burst = false) {  /* an acknowledgment: a burst, or a frame with the full report */
         if (bursts && (burst || ((status == kAckOk || status == kAckResend) && now - report_at < kReportEvery))) {  /* a burst will do (since 0.43); "already have it" always a frame (since 0.44R2): the partner missed the earlier acknowledgment */
+            bool fast = status != kAckLink && tx_level >= kFastFrom;  /* a message's acknowledgment goes as a fast burst when the partner reads this station well (since 0.46); a lock confirmation never */
             Json b = burst_says(msg_id, part, status, want);  /* what it says */
             b["type"] = "burst";  /* an acknowledgment burst */
-            return send(now, b, kind, 0, expects, reply_s, "burst, wants L" + std::to_string(want));  /* at L0 */
+            b["fast"] = Json(fast);  /* which kind */
+            return send(now, b, kind, fast ? kFastLevel : 0, expects, reply_s, std::string(fast ? "fast " : "") + "burst, wants L" + std::to_string(want));  /* L0 tones, or the fast burst's */
         }  /* end of the burst */
         report_at = now;  /* a full report goes out */
         Json f = Json::object();  /* its description */

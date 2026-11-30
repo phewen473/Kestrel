@@ -25,8 +25,8 @@ def test_text_roundtrip_keeps_control_characters():  # 7-bit ASCII must survive,
     assert bits_to_text(bits, False) == text  # bits -> the very same message
 
 
-def test_size_class_is_smallest_that_fits():  # 50, 100, 150 or 200 plain characters
-    assert [pick_size_class("#" * n) for n in (0, 50, 51, 100, 101, 150, 151, 200)] == [0, 0, 1, 1, 2, 2, 3, 3]  # boundaries land in the right class
+def test_size_class_is_smallest_that_fits():  # 8, 16, 24, 36 (since 0.46), 50, 100, 150 or 200 plain characters
+    assert [pick_size_class("#" * n) for n in (0, 36, 37, 50, 51, 100, 101, 150, 151, 200)] == [4, 7, 0, 0, 1, 1, 2, 2, 3, 3]  # boundaries land in the right class (the short sizes are classes 4 to 7)
     with pytest.raises(ValueError):  # 201 characters is too many
         pick_size_class("#" * 201)  # must be refused
 
@@ -52,7 +52,7 @@ def test_compression_is_used_only_when_it_saves_a_size_class():  # compress only
     english = "arrived safe, will call sunday after church. love to all"  # 56 characters of plain English
     assert compressed_bits(english) < 0.8 * 7 * len(english)  # plain English shrinks by more than a fifth
     assert choose_packing(english) == (0, True)  # compressed, it fits the 50-character frame
-    assert choose_packing("Q1AAAA DE N1CALL") == (0, False)  # a short text already fits the smallest frame: sent plain
+    assert choose_packing("Q1AAAA DE N1CALL") == (5, False)  # a short text already fits a short frame (16 characters, since 0.46): sent plain
     bits = text_to_bits(english, 0, True)  # pack it compressed
     assert bits_to_text(bits, True) == english  # and it comes back unchanged
 

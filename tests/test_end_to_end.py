@@ -7,10 +7,12 @@ from modem import (  # transmitter, receiver, levels and planner
     CHOICE_SNR_DB, CHOICE_SNR_FADING_DB, LEVELS, MIN_SNR_DB, MIN_SNR_FADING_DB, build_frame, build_plan, frame_seconds, is_fading, join_parts, link_id, pick_level, plan_message, receive,  # (continued)
 )  # end of the import list
 from modem.params import AIRTIME_CAP_S, AIRTIME_POOR_CAP_S, FS  # the airtime limits and the audio sample rate
+from modem.text import pick_size_class  # which frame size a text takes
 from sim import run_channel  # channel simulator
 from sim.channel import add_crashes  # static-crash generator
 
 SHORT = "Q1AAAA: net at 0100Z confirmed.\tBring list\n"  # a 50-class message with control characters
+SHORT_SIZE = pick_size_class(SHORT)  # the size it is sent in
 LONG = "".join(chr(32 + (7 * i) % 95) for i in range(200))  # a full 200-character message
 
 
@@ -20,7 +22,8 @@ def _send(text, snr_db, seed, **channel):  # helper: transmit and receive once
 
 
 def test_frame_lengths_match_the_design():  # airtime of each size class
-    assert abs(len(build_frame(SHORT)) / FS - frame_seconds(0)) < 1e-9  # the audio is exactly as long as predicted
+    assert abs(len(build_frame(SHORT)) / FS - frame_seconds(SHORT_SIZE)) < 1e-9  # the audio is exactly as long as predicted
+    assert [round(frame_seconds(c)) for c in range(4, 8)] == [38, 48, 57, 72]  # the four short sizes at L0 (since 0.46)
     assert [round(frame_seconds(c)) for c in range(4)] == [88, 148, 208, 267]  # L0: about 1.5, 2.5, 3.5 and 4.5 minutes (4.8 s more than before 0.43: the second pattern)
     assert [round(frame_seconds(c, 4), 2) for c in range(4)] == [4.95, 8.32, 11.68, 15.03]  # L4: the same frames in a few seconds
     assert frame_seconds(3, 2) <= AIRTIME_CAP_S and frame_seconds(3, 1) <= AIRTIME_POOR_CAP_S  # 200 characters fit the usual cap at L2 (61 s since 0.43) and the poor-conditions cap at L1 (91 s)
@@ -29,7 +32,7 @@ def test_frame_lengths_match_the_design():  # airtime of each size class
 def test_clean_channel():  # no noise at all
     result = _send(SHORT, None, 1)  # perfect channel
     assert result.ok and result.text == SHORT  # the exact message comes back
-    assert result.level == 0 and result.size_class == 0  # the header was read correctly
+    assert result.level == 0 and result.size_class == SHORT_SIZE  # the header was read correctly
     assert abs(result.start - FS) < 5  # the frame was found at the 1-second mark, to within a thousandth of a tone
 
 
@@ -179,7 +182,7 @@ def test_addressed_frame_carries_both_callsigns():  # frames with full addresses
     assert result.ok and result.text == SHORT  # the text arrives
     assert (result.frame_type, result.dest, result.origin) == (1, "Q2BB", "Q1AAAA/P")  # addresses arrive in capitals
     assert (result.msg_id, result.hops, result.life_hours) == (65535, 2, 48)  # the lifetime is rounded up to a whole two-hour step
-    assert len(audio) == len(build_frame(SHORT, 2))  # an addressed frame is no longer than a link frame of the same size
+    assert len(build_frame(LONG[:35], 2, dest="Q2BB", origin="Q1AAAA")) == len(build_frame(LONG[:48], 2))  # an addressed frame is no longer than a link frame of the same size (35 characters with full addresses and 48 without both take the 50-character size)
 
 
 def test_long_addressed_message_is_split_and_rejoined():  # 200 characters that do not compress, with full addresses

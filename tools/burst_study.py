@@ -34,6 +34,7 @@ from sim.channel import FS, NoisePool, _analytic, add_noise, add_pool_noise, wat
 TRUE = B.BurstSays(4321, 17, 1, 0, 2)  # the burst sent in the sweep: "part 1 of message 17 received; send at L2"
 CANDS = [B.BurstSays(4321, 17, 1, s, w) for s in (0, 1, 2) for w in range(5)]  # what the waiting station listens for: three verdicts, five levels
 SPAN = int((B.BURST_LATEST_S + B.BURST_TONES * B.SPEC.seconds + 1.0) * FS)  # audio a search needs
+FAST = False  # study the fast burst (--fast, since 0.46)
 _POOL = None  # the noise pool, opened once per worker
 
 
@@ -42,7 +43,7 @@ def _noise(y, snr, power, rng, real):  # add the trial's noise
     global _POOL  # opened once per process
     if real:  # real band noise
         if _POOL is None:  # first use in this worker
-            _POOL = NoisePool()  # the operator's pool
+            _POOL = NoisePool(os.environ.get("KESTREL_STUDY_POOL") or None)  # the pool named with --pool, or the operator's own
         return add_pool_noise(y, snr, power, rng, _POOL)  # from it
     return add_noise(y, snr, power, rng)  # white
 
@@ -52,15 +53,16 @@ def _search(y):  # one search, as the waiting station makes it
     saved = B.THRESHOLD, B.MARGIN  # the real settings
     B.THRESHOLD, B.MARGIN = -1.0, 0.0  # take anything, to see the best score
     try:  # whatever happens
-        raw = B.recognize(y, CANDS, int(B.BURST_EARLIEST_S * FS), int(B.BURST_LATEST_S * FS))  # the best fit
+        raw = B.recognize(y, CANDS, int(B.BURST_EARLIEST_S * FS), int(B.BURST_LATEST_S * FS), threshold=-1.0, fast=FAST)  # the best fit
     finally:  # put the settings back
         B.THRESHOLD, B.MARGIN = saved  # restored
-    return B.recognize(y, CANDS, int(B.BURST_EARLIEST_S * FS), int(B.BURST_LATEST_S * FS)), raw  # with the real settings, and the best fit
+    return B.recognize(y, CANDS, int(B.BURST_EARLIEST_S * FS), int(B.BURST_LATEST_S * FS), fast=FAST), raw  # with the real settings, and the best fit
 
 
 def noise_trial(job):  # noise alone
     """Return the best score and runner-up of one search through noise alone."""
-    seed, real = job  # which trial
+    global FAST  # each worker is told which burst
+    seed, real, FAST = job  # which trial
     rng = np.random.default_rng(seed)  # random numbers
     y = _noise(np.zeros(SPAN), 0.0, 1.0, rng, real)  # noise at the level of a 0 dB signal of power 1
     _, raw = _search(y)  # searched
@@ -69,9 +71,10 @@ def noise_trial(job):  # noise alone
 
 def sweep_trial(job):  # one burst through the channel
     """Return (spread, snr, recognized right, wrong verdict, wrong level)."""
-    spread, snr, seed, real = job  # what to try
+    global FAST  # each worker is told which burst
+    spread, snr, seed, real, FAST = job  # what to try
     rng = np.random.default_rng(seed)  # random numbers
-    audio = B.build_burst(TRUE)  # the burst
+    audio = B.build_burst(TRUE, FAST)  # the burst
     delay = rng.uniform(B.BURST_EARLIEST_S + 0.5, B.BURST_LATEST_S - 0.5)  # where it starts
     y = np.concatenate([np.zeros(int(delay * FS)), audio, np.zeros(SPAN)])[:SPAN + len(audio)]  # in its place
     if spread > 0:  # fading
@@ -106,28 +109,37 @@ def main():  # the command line
     ap.add_argument("wavs", nargs="*", help="recordings, for wav")  # recordings
     ap.add_argument("--trials", type=int, default=100)  # trials
     ap.add_argument("--noise", choices=("white", "real"), default="real")  # which noise
+    ap.add_argument("--fast", action="store_true", help="study the fast burst (since 0.46)")  # which burst
+    ap.add_argument("--pool", default="", help="noise pool folder (default: the operator's own)")  # which pool
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2))  # cores
     args = ap.parse_args()  # read them
     real = args.noise == "real"  # which noise
+    global FAST  # for the wav study, which runs in this process
+    FAST = args.fast  # which burst
+    if args.pool:  # a pool was named
+        os.environ["KESTREL_STUDY_POOL"] = args.pool  # the workers open that one
+    lo, hi = (-20, -5) if FAST else (-26, -13)  # the SNRs of the sweep: a fast burst's tones are 6.5 dB shorter
+    name = "burst_fast_sweep" if FAST else "burst_sweep"  # the table's name
     os.makedirs(os.path.join(ROOT, "results"), exist_ok=True)  # the results folder
     t0 = time.time()  # timing
     if args.mode == "noise":  # the threshold
         with Pool(args.workers) as pool:  # several cores
-            rows = pool.map(noise_trial, [(700000 + i, real) for i in range(args.trials)], chunksize=4)  # run
+            rows = pool.map(noise_trial, [(700000 + i, real, FAST) for i in range(args.trials)], chunksize=4)  # run
         best = np.array([r[0] for r in rows])  # best scores
         for q in (0.99, 0.999):  # the quantiles
             print(f"{args.noise} noise, {len(best)} searches: {q:.1%} of best scores below {np.quantile(best, q):.2f}")  # shown
-        print(f"searches over THRESHOLD {B.THRESHOLD}: {int(np.sum(best > B.THRESHOLD))}")  # with today's setting
+        limit = B.THRESHOLD_FAST if FAST else B.THRESHOLD  # the setting for this burst
+        print(f"searches over the threshold {limit}: {int(np.sum(best > limit))}")  # with today's setting
     elif args.mode == "sweep":  # recognition
-        jobs = [(sp, s, 800000 + 1000 * i + int((s + 40) * 10) + int(sp * 100), real) for sp in (0.1, 0.5, 2.0) for s in range(-26, -13, 2) for i in range(args.trials)]  # every trial
+        jobs = [(sp, s, 800000 + 1000 * i + int((s + 40) * 10) + int(sp * 100), real, FAST) for sp in (0.1, 0.5, 2.0) for s in range(lo, hi, 2) for i in range(args.trials)]  # every trial
         with Pool(args.workers) as pool:  # several cores
             rows = pool.map(sweep_trial, jobs, chunksize=2)  # run
-        out = os.path.join(ROOT, "results", f"burst_sweep_{args.noise}.csv")  # the table
+        out = os.path.join(ROOT, "results", f"{name}_{args.noise}.csv")  # the table
         with open(out, "w", newline="") as f:  # written
             w = csv.writer(f)  # rows
             w.writerow(["spread_hz", "snr_db", "trials", "recognized", "wrong_verdict", "wrong_level"])  # heading
             for sp in (0.1, 0.5, 2.0):  # each spread
-                for s in range(-26, -13, 2):  # each SNR
+                for s in range(lo, hi, 2):  # each SNR
                     mine = [r for r in rows if r[0] == sp and r[1] == s]  # this point
                     row = [sp, s, len(mine), sum(r[2] for r in mine), sum(r[3] for r in mine), sum(r[4] for r in mine)]  # counts
                     w.writerow(row)  # saved

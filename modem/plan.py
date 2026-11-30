@@ -61,7 +61,7 @@ def plan_at_level(text, level, cap_s=AIRTIME_CAP_S, poor_cap_s=AIRTIME_POOR_CAP_
     if whole <= poor_cap_s:  # rules 2 and 3: it fits in 60 seconds, or in 90 when conditions are poor
         return [{"text": text, "level": level, "part": 0, "parts": 1, "seconds": whole, "extended": whole > cap_s}]  # send it as one frame
     fitting = [c for c in range(len(SIZE_CLASSES)) if frame_seconds(c, level) <= poor_cap_s]  # size classes short enough at this level
-    size_class = max(fitting) if fitting else 0  # rule 4: the largest frame that fits the limit (the smallest if none does)
+    size_class = max(fitting, key=SIZE_CLASSES.__getitem__) if fitting else min(range(len(SIZE_CLASSES)), key=SIZE_CLASSES.__getitem__)  # rule 4: the largest frame that fits the limit (the smallest if none does)
     pieces = []  # the text cut into pieces, each fitting one frame
     rest = text  # the text still to be cut up
     while rest:  # until nothing is left

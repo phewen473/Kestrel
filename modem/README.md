@@ -130,7 +130,7 @@ All of these are now written into the specification (sections 4 and 5).
 | Header error correction | Convolutional code, rate 1/2, constraint length 7, soft Viterbi decoder |
 | Interleaver | Golden-ratio step formula over the whole frame |
 | Checks | CRC-8 on the header, CRC-16 on the body |
-| Header fields | type (3 bits), level (3), size class (2), part number (3), part count (3), compressed (1), spare (1) |
+| Header fields | type (3 bits), level (3), size class (2), part number (3), part count (3), compressed (1), short sizes (1: in a message frame, the size class names one of the four short sizes of 8, 16, 24 and 36 characters, since 0.46; in a beacon, power steps came first) |
 | Address block | link frame: link number (9 bits), wanted level (3), message number (16); fully addressed frame: destination (48), origin (48), message number (16), relays (3), lifetime (5) |
 
 ## Files
@@ -154,7 +154,7 @@ All of these are now written into the specification (sections 4 and 5).
 | `blanker.py` | Static-crash blanker |
 | `frame.py` (0.31R2 addition) | `pattern_seen`: how many of a signature's 12 pattern tones are the strongest tone in their own slots (12 for a clear frame, 5 to 9 at the limit, 0 to 2 for other modes' signals); the listener's near-miss test |
 | `frame.py` (0.31R1 additions) | `Hints` and `Prior`: a control frame that fails alone is tried added to earlier failed copies and with the callsigns the station expects (`RxResult.assisted` says how it was read) |
-| `burst.py` | Acknowledgment bursts (since 0.43, spec Section 5.11): 24 L0 tones in an order fixed by everything the acknowledgment says (`BurstSays`: link, message, part, status, level asked for). `build_burst` makes one; `recognize` and `heard` search audio for any of a list of them by rank (is the expected tone the strongest of the 32 in each slot?), within 3 Hz of where the partner's signals arrive, and `heard` reports a find as an acknowledgment (`RxResult.burst` set) |
+| `burst.py` | Acknowledgment bursts (since 0.43, spec Section 5.11; since 0.46 also the fast burst of 24 L2 tones, 2.16 s, for message acknowledgments on a good path: `build_burst(says, fast=True)`, `recognize(..., fast=True)`, `heard` looks for both kinds, `FAST_FROM` is the level from which a station sends it, `THRESHOLD_FAST` the score it must beat): 24 L0 tones in an order fixed by everything the acknowledgment says (`BurstSays`: link, message, part, status, level asked for). `build_burst` makes one; `recognize` and `heard` search audio for any of a list of them by rank (is the expected tone the strongest of the 32 in each slot?), within 3 Hz of where the partner's signals arrive, and `heard` reports a find as an acknowledgment (`RxResult.burst` set) |
 | `osd.py` | Ordered-statistics decoding (since 0.43): the last try on a message body the LDPC decoder could not correct; the codeword the surest bits give, each of them flipped in turn |
 | `frame.py` (0.43 additions) | `_second_tries`: a body that fails its check is read again with wide tones (each tone plus half of each neighboring bin, `mfsk.wide_tone_energies`) and then, for a message, by `osd.py`; `RxResult.second_try` says which read it |
 | `notch.py` | Steady signals (carriers) notched out of the whole band before searching and decoding (since 0.31R1) |

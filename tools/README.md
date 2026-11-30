@@ -190,9 +190,10 @@ Each trial is an L0 frame, then 40 s later a frame of the level under test (L1 t
 python tools/burst_study.py noise --trials 10000 --noise real
 python tools/burst_study.py sweep --trials 100 --noise real
 python tools/burst_study.py wav recording.wav ...
+python tools/burst_study.py sweep --trials 100 --noise real --fast --pool <folder>
 ```
 
-`noise`: the score one search of noise alone beats one time in 1,000 (`THRESHOLD` in `modem/burst.py`). `sweep`: bursts through slow, moderate and fast fading from -26 to -14 dB: recognized, wrong verdict, wrong level (`results/burst_sweep_<noise>.csv`). `wav`: real recordings searched every 3 s as a waiting station would, to see what beats the threshold there.
+`noise`: the score one search of noise alone beats one time in 1,000 (`THRESHOLD` in `modem/burst.py`). `sweep`: bursts through slow, moderate and fast fading from -26 to -14 dB: recognized, wrong verdict, wrong level (`results/burst_sweep_<noise>.csv`). `wav`: real recordings searched every 3 s as a waiting station would, to see what beats the threshold there. With `--fast` (since 0.46) the fast burst of 24 L2 tones is studied instead (`results/burst_fast_sweep_<noise>.csv`, -20 to -6 dB); `--pool` names the noise pool folder to use.
 
 ## fbmc_study.py - a filter-bank spread-spectrum waveform beside Kestrel's (a study, November 30)
 

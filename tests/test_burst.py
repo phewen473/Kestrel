@@ -91,12 +91,13 @@ def _contact(make, bursts=True):  # one simulated contact
 
 
 def test_contact_runs_on_bursts():  # both stations, both implementations
-    """With bursts the lock is confirmed and every message acknowledged by a 9.6 s burst; without them by frames; the messages arrive either way."""
+    """With bursts the lock is confirmed by a 9.6 s burst and the messages acknowledged by bursts (fast ones of 2.16 s on this good path, since 0.46); without them by frames; the messages arrive either way."""
     for make in (PythonStation, Station):  # the reference, and the compiled station when the library is in use
         a, b, events = _contact(make)  # with bursts
         assert b.inbox == ["FIRST MESSAGE FROM A"] and a.inbox == ["REPLY FROM B"]  # delivered
         acks = [e for e in events if e["kind"] in ("ack", "confirm")]  # acknowledgments and the confirmation
-        assert acks and all(e["note"].startswith("burst") and abs(e["seconds"] - 9.6) < 1e-6 for e in acks[:2])  # the confirmation and the first acknowledgment are bursts
+        assert acks[0]["note"].startswith("burst") and abs(acks[0]["seconds"] - 9.6) < 1e-6  # the confirmation is a slow burst
+        assert acks[1]["note"].startswith("fast burst") and abs(acks[1]["seconds"] - 2.16) < 1e-6  # the first acknowledgment a fast one: each station was asked for a fast level
         a, b, events = _contact(make, bursts=False)  # without
         assert b.inbox == ["FIRST MESSAGE FROM A"] and a.inbox == ["REPLY FROM B"]  # delivered
         assert not any(e["note"].startswith("burst") for e in events)  # no bursts at all

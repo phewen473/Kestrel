@@ -19,7 +19,7 @@ import sys  # which platform this is
 
 import numpy as np  # numerical arrays
 
-ABI_VERSION = 21  # the library interface this file was written for (KES_ABI_VERSION in cpp/include/kestrel.h; 21: six-character grid locators, signal version 0.45; 20: the channel report's age and noise reading, signal version 0.44)
+ABI_VERSION = 22  # the library interface this file was written for (KES_ABI_VERSION in cpp/include/kestrel.h; 22: four short frame sizes and bursts at the tone length of the level in use, signal version 0.46; 21: six-character grid locators, signal version 0.45; 20: the channel report's age and noise reading, signal version 0.44)
 from .params import RAMP_S  # how long each transmission fades in and out (passed to the compiled transmitter)  # noqa: E402
 
 _DOUBLE_P = ctypes.POINTER(ctypes.c_double)  # a pointer to doubles

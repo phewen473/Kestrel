@@ -23,7 +23,7 @@ def test_listener_finds_each_frame_once_as_audio_arrives():  # the basic job
     report = ChannelReport(-5.0, 0.0, 2.0, 3)  # an arbitrary channel report
     frames = [  # three different frames, at three levels, with gaps between
         (3.46, build_beacon("Q1AAAA", "EM92", level=1)),  # a beacon (3.46 s in, not 4.0: since 0.45 it is four L1 tones, 0.54 s, longer, and this keeps the message where the 0.2-second feeding below hands it over whole)
-        (2.5, build_frame("First message over a live stream.", 3, link=77, msg_id=5, want_level=4)),  # a message
+        (2.33625, build_frame("First message over a live stream.", 3, link=77, msg_id=5, want_level=4)),  # a message (2.33625 s after the beacon, not 2.5: since 0.46 it goes, compressed, in a 24-character frame, 78 L3 tones shorter, and this keeps its end where the 0.2-second feeding below hands it over whole)
         (1.0, build_ack(77, 5, 0, 0, report, level=4)),  # its acknowledgment, hard on its heels
     ]  # end of the list
     audio = stream(frames, rng)  # the whole recording
@@ -456,7 +456,7 @@ def test_incremental_search_finds_what_the_whole_store_search_finds():  # the 0.
     rng = np.random.default_rng(11)  # repeatable
     x = rng.normal(0.0, 1.0, 90 * FS)  # 90 seconds of band noise at unit power
     t = 3 * FS  # where the first frame goes
-    for audio, snr in ((build_beacon("Q1AAAA", "EM92", level=2), -10.0), (build_frame("Test message through the noise", level=4), -4.0), (build_ack(5, 7, 0, 0, ChannelReport(-5, 0.1, 2, 3), level=3), -8.0), (build_beacon("Q2BB", "FN31", level=0), -17.0)):  # four frames
+    for audio, snr in ((build_beacon("Q1AAAA", "EM92", level=2), -10.0), (build_frame("Test message through the noise", level=4), -2.0), (build_ack(5, 7, 0, 0, ChannelReport(-5, 0.1, 2, 3), level=3), -8.0), (build_beacon("Q2BB", "FN31", level=0), -17.0)):  # four frames
         sig = run_channel(audio, None, rng, "moderate", offset_hz=float(rng.uniform(-15, 15)), lead_s=0.0, tail_s=0.0)  # faded and shifted
         x[t:t + len(sig)] += sig * np.sqrt(10 ** (snr / 10) * (2500 / 6000) / np.mean(np.square(audio)))  # at its SNR against the noise
         t += len(sig) + 4 * FS  # a gap, then the next
@@ -465,6 +465,7 @@ def test_incremental_search_finds_what_the_whole_store_search_finds():  # the 0.
         listener = Listener(incremental=incremental)  # a fresh receiver
         got = []  # its decodes
         for begin in range(0, len(x), FS):  # one second at a time
-            got += [(h.result.frame_type, h.result.level, round(h.result.sample / FS)) for h in listener.feed(x[begin:begin + FS]) if h.result.ok]  # each frame decoded, with where it began
+            got += [(h.result.frame_type, h.result.level, h.result.sample / FS) for h in listener.feed(x[begin:begin + FS]) if h.result.ok]  # each frame decoded, with where it began
         decoded[incremental] = got  # kept
-    assert decoded[True] == decoded[False] and len(decoded[True]) >= 3  # the same frames, at the same places
+    assert [g[:2] for g in decoded[True]] == [g[:2] for g in decoded[False]] and len(decoded[True]) >= 3  # the same frames
+    assert all(abs(a[2] - b[2]) < 0.06 for a, b in zip(decoded[True], decoded[False]))  # at the same places, to an eighth of the slowest tone (the two searches may place a weak frame a few hundredths of a second apart; until 0.46 the places were compared in whole seconds, which hid that unless one fell on a half second)

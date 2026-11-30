@@ -61,7 +61,8 @@ const int kSlots = 3;  /* entries per mail notice list (NOTICE_SLOTS) */
 const int kCharBits = 7;  /* bits per plain character (CHAR_BITS) */
 const int kLengthBits = 8;  /* the character count (LENGTH_BITS) */
 const size_t kMaxChars = 200;  /* longest message (MAX_CHARS) */
-const int kSizes[4] = {50, 100, 150, 200};  /* the four size classes, in plain characters (SIZE_CLASSES) */
+const int kSizes[8] = {50, 100, 150, 200, 8, 16, 24, 36};  /* the eight size classes, in plain characters (SIZE_CLASSES): the four ordinary ones, then the four short ones (since signal version 0.46) */
+const int kBySize[8] = {4, 5, 6, 7, 0, 1, 2, 3};  /* the classes from the smallest to the largest */
 const int kAddressBits[2] = {kLinkBits + kLevelBits + kMsgBits, 2 * kCallBits + kMsgBits + kHopBits + kLifeBits};  /* address block of a link frame (28) and an addressed frame (120) (ADDRESS_BITS) */
 const int kControlBits[8] = {0, 0, kCallBits + kGridBits + kMaskBits + 4 + kRigBits + kWattBits, 2 * kCallBits + kGridBits + kReportBits + kMaskBits + 2,  /* beacon 111 (101 before interface 21, 75 before 17), answer 157 (with its sender's locator since 0.33; 147 before interface 21, 139 before 20) (CONTROL_BITS)... */
                              kLinkBits + kMsgBits + kPartBits + kStatusBits + kReportBits, kCallBits + kLinkBits + 4, 0, kCallBits + 3 * kSlots * kHashBits};  /* ...ack 56 (48 before interface 20), ident 61, notice 192 (types 0, 1 and 6 have none) */
@@ -216,7 +217,7 @@ bool text_ok(const char *text, size_t len) {  /* can it be sent? */
 
 /* text.py capacity_bits: text bits a frame of this size class and type holds (-1 for a type with no text). */
 int capacity(int size_class, int frame_type) {  /* text room */
-    if (size_class < 0 || size_class > 3 || frame_type < 0 || frame_type > 1) {  /* not a message size or type */
+    if (size_class < 0 || size_class > 7 || frame_type < 0 || frame_type > 1) {  /* not a message size or type */
         return -1;  /* refuse */
     }  /* end of the check */
     return kCharBits * kSizes[size_class] - (kAddressBits[frame_type] - kAddressBits[0]);  /* less the extra address bits */
@@ -224,7 +225,8 @@ int capacity(int size_class, int frame_type) {  /* text room */
 
 /* text.py _class_for: the smallest size class holding nbits, or -1. */
 int class_for(long nbits, int frame_type) {  /* the class */
-    for (int c = 0; c < 4; ++c) {  /* smallest first */
+    for (int i = 0; i < 8; ++i) {  /* smallest first */
+        int c = kBySize[i];  /* the next class by size */
         if (nbits <= capacity(c, frame_type)) {  /* it fits */
             return c;  /* this one */
         }  /* end of the test */
@@ -448,7 +450,7 @@ KES_API int kes_choose_packing(const char *text, size_t len, int frame_type, int
     }  /* end of the check */
     int plain = class_for(static_cast<long>(kCharBits * len), frame_type);  /* class without compression */
     int small = class_for(kes_compressed_bits(text, len), frame_type);  /* class with compression */
-    if (small >= 0 && (plain < 0 || small < plain)) {  /* compression gets it into a smaller frame, or into one at all */
+    if (small >= 0 && (plain < 0 || kSizes[small] < kSizes[plain])) {  /* compression gets it into a smaller frame, or into one at all */
         *size_class = small;  /* that class */
         *compressed = 1;  /* compressed */
         return 0;  /* done */
@@ -526,11 +528,11 @@ KES_API void kes_header_bits(int frame_type, int level, int size_class, int part
     std::vector<uint8_t> v;  /* the bits */
     put(v, static_cast<unsigned long long>(frame_type), 3);  /* frame type */
     put(v, static_cast<unsigned long long>(level), 3);  /* speed level */
-    put(v, static_cast<unsigned long long>(size_class), 2);  /* size class */
+    put(v, static_cast<unsigned long long>(size_class & 3), 2);  /* size class: its place among the four ordinary or the four short sizes */
     put(v, static_cast<unsigned long long>(part), 3);  /* part number */
     put(v, static_cast<unsigned long long>(parts - 1), 3);  /* parts, less one */
     put(v, static_cast<unsigned long long>(compressed), 1);  /* compressed? (its lowest bit, as Python int_to_bits takes it) */
-    put(v, 0, 1);  /* the spare bit */
+    put(v, static_cast<unsigned long long>((size_class >> 2) & 1), 1);  /* 1 for one of the short sizes (since signal version 0.46) */
     put(v, static_cast<unsigned long long>(kes_crc8(v.data(), v.size())), 8);  /* the check value */
     std::copy(v.begin(), v.end(), out);  /* handed back */
 }  /* end of kes_header_bits */

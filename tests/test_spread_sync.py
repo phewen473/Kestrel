@@ -17,9 +17,11 @@ from modem.frame import (  # the frame's shape and its header reader
 )  # end of the import list
 from modem.mfsk import pilot_frequency_fit  # the pilots' frequency and drift fit
 from modem.params import FS, HEADER_END_MARK, PREAMBLE_TONES  # sample rate, the second header copy's mark, tones in a pattern
+from modem.text import pick_size_class  # which frame size a text takes
 from sim import run_channel  # the channel simulator
 
 TEXT = "Q1AAAA DE Q2BB SPREAD SYNC TEST"  # a short message (made-up callsigns)
+SIZE = pick_size_class(TEXT)  # the frame size it is sent in (a short one since 0.46)
 LEAD = FS  # a second of quiet before each frame
 
 
@@ -29,7 +31,7 @@ def _framed(audio, noise=0.01, seed=1):  # a frame with quiet either side and a 
     return np.concatenate([np.zeros(LEAD), audio, np.zeros(LEAD)]) + rng.standard_normal(len(audio) + 2 * LEAD) * noise  # the recording
 
 
-def _spans(level, size_class=0):  # where each piece of a message frame lies
+def _spans(level, size_class=SIZE):  # where each piece of a message frame lies
     """Return a dict of (first sample, last sample + 1) for the pieces of a message frame at `level`."""
     tone = LEVELS[level].samples  # one tone, in samples
     body = body_layout(size_class)["total"]  # body tones
@@ -51,8 +53,8 @@ def test_a_frame_has_a_pattern_and_a_header_at_each_end():  # the layout itself
     assert FRAME_TONES == 48 and END_TONES == 24  # twelve pattern tones and twelve header tones at each end
     for level in range(len(LEVELS)):  # every speed level
         audio = build_frame(TEXT, level)  # a message frame
-        assert len(audio) == (FRAME_TONES + body_layout(0)["total"]) * LEVELS[level].samples  # the body plus both ends
-        assert abs(len(audio) / FS - frame_seconds(0, level)) < 1e-9  # as long as the airtime sum says
+        assert len(audio) == (FRAME_TONES + body_layout(SIZE)["total"]) * LEVELS[level].samples  # the body plus both ends
+        assert abs(len(audio) / FS - frame_seconds(SIZE, level)) < 1e-9  # as long as the airtime sum says
     spans, tone = _spans(2), LEVELS[2].samples  # an L2 frame's pieces
     audio = build_frame(TEXT, 2)  # the frame
     a, b = audio[slice(*spans["pattern1"])], audio[slice(*spans["pattern2"])]  # its two patterns

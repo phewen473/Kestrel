@@ -40,7 +40,7 @@ from modem import (  # the modem: frames, reports, planner
     control_seconds, frame_seconds, join_parts, link_id, plan_at_level, receive,  # (continued)
 )  # end of the import list
 from modem.address import clean_call  # tidies a callsign
-from modem.burst import BurstSays, build_burst  # acknowledgment bursts (since 0.43)
+from modem.burst import FAST_FROM, FAST_LEVEL, BurstSays, build_burst  # acknowledgment bursts (since 0.43; the fast ones since 0.46)
 from modem.powersteps import build_steps  # power steps sent just before a beacon (since 0.38)
 from modem.params import (  # frame type numbers and the airtime limit
     AIRTIME_POOR_CAP_S, FRAME_TYPE_ACK, FRAME_TYPE_ADDRESSED, FRAME_TYPE_ANSWER, FRAME_TYPE_BEACON, FRAME_TYPE_IDENT, FRAME_TYPE_LINK, FRAME_TYPE_NOTICE, FS,  # (continued)
@@ -448,8 +448,9 @@ class PythonStation:  # the link rules for one station, in Python (the reference
     def _ack(self, now, msg_id, part, status, kind, expects=None, reply_s=0.0, burst=False):  # prepare an acknowledgment
         """Return an acknowledgment: a burst (modem/burst.py) when `burst` is set (a lock confirmation the partner awaits as one) or when it answers a message frame and this station's last full report is recent (REPORT_EVERY_S); otherwise an acknowledgment frame, which carries the full report."""
         if self.bursts and (burst or (status in (ACK_OK, ACK_RESEND) and now - self.report_at < REPORT_EVERY_S)):  # a burst will do (since 0.43); "already have it" always goes as a frame (since 0.44R2): the partner sent the message again, so it missed the earlier acknowledgment, burst or not
-            audio = build_burst(BurstSays(self.link, msg_id, part, status, self.want))  # 24 L0 tones fixed by everything it says
-            return self._send(now, audio, kind, 0, expects, reply_s, f"burst, wants L{self.want}")  # at L0, like every burst
+            fast = status != ACK_LINK and self.tx_level >= FAST_FROM  # a message's acknowledgment goes as a fast burst when the partner has asked this station for L3 or L4: it reads this station well (since 0.46); a lock confirmation is always a slow one
+            audio = build_burst(BurstSays(self.link, msg_id, part, status, self.want), fast)  # 24 tones fixed by everything it says
+            return self._send(now, audio, kind, FAST_LEVEL if fast else 0, expects, reply_s, f"{'fast ' if fast else ''}burst, wants L{self.want}")  # L0 tones, or the fast burst's
         self.report_at = now  # a full report goes out
         audio = build_ack(self.link, msg_id, part, status, self._report(now), level=self.tx_level)  # at the level the partner asked for (the report with its age, since 0.44)
         return self._send(now, audio, kind, self.tx_level, expects, reply_s, f"wants L{self.want}")  # note the level being asked for
@@ -1242,7 +1243,7 @@ def _build(frame):  # a frame description from the library -> its audio
     """Return the audio of the frame the compiled station described (built by the compiled transmitter)."""
     kind = frame["type"]  # which frame
     if kind == "burst":  # an acknowledgment burst (since 0.43)
-        return build_burst(BurstSays(frame["link"], frame["msg_id"], frame["part"], frame["status"], frame["want"]))  # built
+        return build_burst(BurstSays(frame["link"], frame["msg_id"], frame["part"], frame["status"], frame["want"]), bool(frame.get("fast")))  # built (a fast one when the library says so, since 0.46)
     if kind == "ack":  # an acknowledgment
         return build_ack(frame["link"], frame["msg_id"], frame["part"], frame["status"], ChannelReport(**frame["report"]), level=frame["level"])  # built
     if kind == "ident":  # an identification
