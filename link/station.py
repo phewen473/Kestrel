@@ -447,7 +447,7 @@ class PythonStation:  # the link rules for one station, in Python (the reference
 
     def _ack(self, now, msg_id, part, status, kind, expects=None, reply_s=0.0, burst=False):  # prepare an acknowledgment
         """Return an acknowledgment: a burst (modem/burst.py) when `burst` is set (a lock confirmation the partner awaits as one) or when it answers a message frame and this station's last full report is recent (REPORT_EVERY_S); otherwise an acknowledgment frame, which carries the full report."""
-        if self.bursts and (burst or (status in (ACK_OK, ACK_RESEND, ACK_HAVE_IT) and now - self.report_at < REPORT_EVERY_S)):  # a burst will do (since 0.43)
+        if self.bursts and (burst or (status in (ACK_OK, ACK_RESEND) and now - self.report_at < REPORT_EVERY_S)):  # a burst will do (since 0.43); "already have it" always goes as a frame (since 0.44R2): the partner sent the message again, so it missed the earlier acknowledgment, burst or not
             audio = build_burst(BurstSays(self.link, msg_id, part, status, self.want))  # 24 L0 tones fixed by everything it says
             return self._send(now, audio, kind, 0, expects, reply_s, f"burst, wants L{self.want}")  # at L0, like every burst
         self.report_at = now  # a full report goes out

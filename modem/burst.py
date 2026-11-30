@@ -49,10 +49,10 @@ SEARCH_HZ = 3.0  # and the frequency within this many hertz of where it should b
 SEARCH_STEP_HZ = 0.5  # in steps of this many hertz
 PAD = 5  # each tone-length window is transformed with this much padding (0.5 Hz bins)
 SECOND_POINTS = 0.1  # points for a slot whose expected tone is the second strongest (so close calls between patterns are rare)
-THRESHOLD = 8.6  # score a burst must beat: about one false recognition in 1,000 searches of noise alone (BURST_EARLIEST_S..BURST_LATEST_S, 15 patterns; tools/burst_study.py, real and white noise)
+THRESHOLD = 8.6  # score a burst must beat: about one false recognition in 1,000 searches of noise alone (0.5 to 7 s, 15 patterns; tools/burst_study.py, real and white noise; the 0 to 8 s search of 0.44R2 is 23 % wider, about 1.2 in 1,000)
 MARGIN = 2.0  # the best pattern must beat the best pattern saying something different by this many points, or nothing is taken (a missed acknowledgment costs a retry; a wrong verdict could lose a part)
-BURST_EARLIEST_S = 0.5  # a burst starts no sooner than this after the waiting station's own frame ends (the partner's turnaround alone is 1 s)
-BURST_LATEST_S = 7.0  # nor later than this (the partner hears the frame end, searches about once a second, decodes, waits 1 s and keys up; sound cards add delay)
+BURST_EARLIEST_S = 0.0  # a burst starts no sooner than this after the waiting station's own frame ends (0.5 s until 0.44R2: on the air on November 28, 2026 the partner's bursts began 1.0 to 1.5 s after the frame ended, about when the waiting station was ready to hear them)
+BURST_LATEST_S = 8.0  # nor later than this (the partner hears the frame end, searches about once a second, decodes, waits 1 s and keys up; sound cards add delay; 7 s until 0.44R2)
 
 
 @dataclass(frozen=True)  # a fixed record
@@ -134,7 +134,7 @@ def _points(x, first, last, center_hz=0.0):  # the rank points of every window a
     return out, starts + first  # the tables, and where each window starts
 
 
-def recognize(x, candidates, earliest, latest, center_hz=0.0):  # the receiver
+def recognize(x, candidates, earliest, latest, center_hz=0.0, threshold=None, margin=None):  # the receiver
     """Return a Recognized for the burst in `x` saying one of `candidates` (BurstSays) and starting between samples `earliest` and `latest`, or None.
 
     The frequency is searched within SEARCH_HZ of `center_hz`: the offset at
@@ -171,7 +171,9 @@ def recognize(x, candidates, earliest, latest, center_hz=0.0):  # the receiver
     says = min((candidates[j] for j in close), key=lambda o: o.want)  # the lowest level among them
     rivals = [scores[j] for j, other in enumerate(candidates) if (other.status, other.part, other.msg_id) != (says.status, says.part, says.msg_id)]  # patterns saying something different
     runner_up = max(rivals) if rivals else -np.inf  # the best of them
-    if score <= THRESHOLD or score - runner_up < MARGIN:  # not there, or not clear which
+    threshold = THRESHOLD if threshold is None else threshold  # the score to beat (a study or a log of misses may ask for the best fit whatever it scores)
+    margin = MARGIN if margin is None else margin  # and the lead over a different verdict
+    if score <= threshold or score - runner_up < margin:  # not there, or not clear which
         return None  # nothing taken
     return Recognized(says, start, offset, score, float(runner_up))  # found
 

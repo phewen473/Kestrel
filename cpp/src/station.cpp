@@ -1037,7 +1037,7 @@ struct KesStation {  /* its state and rules */
     }  /* end of send */
 
     Json ack(double now, long msg_id, long part, long status, const char *kind, const Json &expects = Json(), double reply_s = 0.0, bool burst = false) {  /* an acknowledgment: a burst, or a frame with the full report */
-        if (bursts && (burst || ((status == kAckOk || status == kAckResend || status == kAckHaveIt) && now - report_at < kReportEvery))) {  /* a burst will do (since 0.43) */
+        if (bursts && (burst || ((status == kAckOk || status == kAckResend) && now - report_at < kReportEvery))) {  /* a burst will do (since 0.43); "already have it" always a frame (since 0.44R2): the partner missed the earlier acknowledgment */
             Json b = burst_says(msg_id, part, status, want);  /* what it says */
             b["type"] = "burst";  /* an acknowledgment burst */
             return send(now, b, kind, 0, expects, reply_s, "burst, wants L" + std::to_string(want));  /* at L0 */

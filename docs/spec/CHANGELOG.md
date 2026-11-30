@@ -1,5 +1,13 @@
 # Kestrel specification changelog
 
+## 0.44R2 (draft) - November 29, 2026
+
+Fix to the reference program; nothing sent changes, and 0.44R2 works with 0.44 and 0.44R1.
+
+- **Acknowledgment bursts were never recognized on the air.** On November 28 (30 m) the two test stations locked and held the contact for 2 h 19 min; the partner's message arrived at once, but it was sent again more than 50 times because not one of the burst acknowledgments was recognized at its end, though the frames around them were read at -1 to -10 dB. The bursts began 1.0 to 1.5 s after the frame they answered. The waiting station takes about 1.3 s after its audio ends to switch the transmitter off and log the transmission, and threw away everything received in that time as its own signal, then searched for the burst from 0.5 s on: the start of every burst was gone. The station now keeps what arrives after its audio ends when a burst may follow, and searches from 0 to 8 s after the audio's end (was 0.5 to 7 s after it began listening again). A new test runs the live loop in real time with a transmitter that takes 1.3 s to switch off and a burst starting 1 s after the frame.
+- **"Already have it" is always an acknowledgment frame.** A message sent again means the partner missed the earlier acknowledgment; answering with another burst could go on for ever (on November 28 the full reply frames sent every few minutes kept the 5-minute rule from ever forcing a frame). Python and C++ stations.
+- **A burst search that finds nothing is logged** ("no acknowledgment burst recognized", with the best score, where it started and the best other verdict), in the Activity log and the signal log, so on-air misses can be studied.
+
 ## 0.44R1 (draft) - November 27, 2026
 
 Fix to the reference program only; nothing sent changes, and 0.44R1 works with 0.44.

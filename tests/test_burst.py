@@ -167,3 +167,68 @@ def test_live_loop_takes_a_burst_as_the_acknowledgment():  # live/runner.py with
     run_station(a, Source(), Sink(), Ptt(), say=lambda line: None, limit_s=8.0, listen_first=False, on_transmit=lambda tx, on: sent.append(tx) if on else None)  # a few seconds of running
     assert sent and sent[0].kind == "message" and sent[0].listen  # the message went, awaiting a burst
     assert a.delivered == ["HELLO BY BURST"] and a.tx_level == 1  # the burst acknowledged it, and asked for L1
+
+
+def test_burst_heard_when_it_starts_while_the_transmitter_is_still_switching_off():  # the on-air failure of November 28, 2026
+    """A burst that starts 1 s after the frame's audio ends, while switching the transmitter off still takes 1.3 s, is recognized.
+
+    Until 0.44R2 the audio received while the transmitter was being switched off was thrown away with the
+    station's own signal, and the burst search began 0.5 s after that: every burst the other test station awaited
+    began in the audio thrown away, and the same message was sent again for two hours.
+    """
+    import time  # the real clock: this test runs in real time (about 20 s)
+    from live.runner import run_station  # the live loop
+    from modem import link_id  # the link number
+
+    a = PythonStation("Q1AAAA", "EM92")  # this station
+    a.role, a.state, a.partner, a.leads, a.my_turn = "beaconer", "LOCKED", "Q2BB", True, True  # as if just locked with Q2BB
+    a.link, a.allowed, a.tx_level, a.want = link_id("Q1AAAA", "Q2BB"), [0, 1, 2, 3, 4], 4, 2  # its link and levels
+    a.last_ident = 0.0  # no identification due
+    a.queue("LATE START")  # its message
+    sent, burst = [], {}  # what went out, and the partner's burst (its audio and when it starts)
+
+    class Sink:  # the sound card: the partner's burst starts 1 s after a message frame's audio ends
+        def play(self, audio):  # send it
+            tx = sent[-1]  # what is being sent
+            if tx.kind == "message":  # a message frame
+                says = next(s for s in tx.listen if s.status == ACK_OK and s.want == 1)  # "received; send at L1"
+                burst["audio"] = 0.05 * B.build_burst(says) / np.sqrt(np.mean(B.build_burst(says) ** 2))  # the burst, well above the noise
+                burst["t0"] = time.monotonic() + 1.0  # starting 1 s from now
+
+    class Ptt:  # a transmit switch that takes 1.3 s to come off, as on the author's station
+        def key(self):  # on
+            pass  # at once
+        def unkey(self):  # off
+            time.sleep(1.3)  # slowly
+
+    class Source:  # received audio in real time: faint noise, and the burst where it falls
+        def __init__(self):  # starting now
+            self.t = time.monotonic()  # the time of the next sample
+            self.rng = np.random.default_rng(7)  # repeatable noise
+        def read(self):  # everything since the last read
+            now = time.monotonic()  # the clock
+            n = int((now - self.t) * FS)  # samples since then
+            x = 0.001 * self.rng.standard_normal(n)  # faint noise
+            if "t0" in burst:  # a burst is on its way
+                first = int(round((burst["t0"] - self.t) * FS))  # where it starts within this stretch
+                lo, hi = max(first, 0), min(first + len(burst["audio"]), n)  # the overlap
+                if lo < hi:  # some of it falls here
+                    x[lo:hi] += burst["audio"][lo - first:hi - first]  # added
+            self.t += n / FS  # the next sample's time
+            return x  # the stretch
+        def flush(self):  # discarded
+            self.read()  # taken and dropped
+
+    run_station(a, Source(), Sink(), Ptt(), say=lambda line: None, limit_s=24.0, listen_first=False, on_transmit=lambda tx, on: sent.append(tx) if on else None)  # real time
+    assert a.delivered == ["LATE START"]  # the burst was heard from its start
+
+
+def test_a_repeated_message_is_acknowledged_with_a_frame():  # the other half of the November 28 fix
+    """"Already have it" always goes as an acknowledgment frame: the partner sent the message again, so it missed the burst."""
+    for make in (PythonStation, Station):  # the reference, and the compiled station
+        s = make("Q1AAAA", "EM92")  # a station
+        s.link, s.allowed, s.want = 99, [0, 1, 2], 1  # as if locked
+        s.report_at = 0.0  # a full report went at time 0
+        assert s._ack(100.0, 5, 0, ACK_OK, "ack").note.startswith("burst")  # a first acknowledgment: a burst
+        tx = s._ack(110.0, 5, 0, ACK_HAVE_IT, "ack")  # the same message again
+        assert not tx.note.startswith("burst")  # a frame
