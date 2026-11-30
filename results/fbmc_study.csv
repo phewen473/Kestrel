@@ -1,217 +1,217 @@
-scenario,band,class,snr_db,trials,kestrel,kestrel_start_given,fbmc_ss,fbmc_ss_wrong
-"80 m typical (0.5 Hz, 1 ms)",80,short,-24,100,0,0,0,0
-"80 m typical (0.5 Hz, 1 ms)",80,short,-22,100,0,0,9,0
-"80 m typical (0.5 Hz, 1 ms)",80,short,-20,100,15,16,99,0
-"80 m typical (0.5 Hz, 1 ms)",80,short,-18,100,73,74,100,0
-"80 m typical (0.5 Hz, 1 ms)",80,short,-16,100,95,98,100,0
-"80 m typical (0.5 Hz, 1 ms)",80,short,-14,100,100,100,100,0
-"80 m typical (0.5 Hz, 1 ms)",80,short,-12,100,100,100,100,0
-"80 m typical (0.5 Hz, 1 ms)",80,short,-10,100,100,100,100,0
-"80 m typical (0.5 Hz, 1 ms)",80,long,-32,100,0,,0,0
-"80 m typical (0.5 Hz, 1 ms)",80,long,-30,100,0,,0,0
-"80 m typical (0.5 Hz, 1 ms)",80,long,-28,100,0,,0,0
-"80 m typical (0.5 Hz, 1 ms)",80,long,-26,100,2,,3,0
-"80 m typical (0.5 Hz, 1 ms)",80,long,-24,100,34,,76,0
-"80 m typical (0.5 Hz, 1 ms)",80,long,-22,100,87,,100,0
-"80 m typical (0.5 Hz, 1 ms)",80,long,-20,100,95,,100,0
-"80 m typical (0.5 Hz, 1 ms)",80,long,-18,100,95,,100,0
-"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,short,-24,100,0,0,0,0
-"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,short,-22,100,0,0,24,0
-"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,short,-20,100,15,15,100,0
-"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,short,-18,100,70,69,100,0
-"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,short,-16,100,96,98,100,0
-"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,short,-14,100,98,100,100,0
-"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,short,-12,100,100,100,100,0
-"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,short,-10,100,100,100,100,0
-"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,long,-32,100,0,,0,0
-"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,long,-30,100,0,,0,0
-"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,long,-28,100,0,,0,0
-"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,long,-26,100,8,,12,0
-"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,long,-24,100,44,,83,0
-"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,long,-22,100,85,,100,0
-"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,long,-20,100,92,,100,0
-"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,long,-18,100,98,,100,0
-"80 m disturbed (1.5 Hz, 3 ms)",80,short,-24,100,0,0,0,0
-"80 m disturbed (1.5 Hz, 3 ms)",80,short,-22,100,0,0,0,0
-"80 m disturbed (1.5 Hz, 3 ms)",80,short,-20,100,3,3,1,0
-"80 m disturbed (1.5 Hz, 3 ms)",80,short,-18,100,67,63,97,0
-"80 m disturbed (1.5 Hz, 3 ms)",80,short,-16,100,100,99,100,0
-"80 m disturbed (1.5 Hz, 3 ms)",80,short,-14,100,100,100,100,0
-"80 m disturbed (1.5 Hz, 3 ms)",80,short,-12,100,100,100,100,0
-"80 m disturbed (1.5 Hz, 3 ms)",80,short,-10,100,100,100,100,0
-"80 m disturbed (1.5 Hz, 3 ms)",80,long,-32,100,0,,0,0
-"80 m disturbed (1.5 Hz, 3 ms)",80,long,-30,100,0,,0,0
-"80 m disturbed (1.5 Hz, 3 ms)",80,long,-28,100,0,,0,0
-"80 m disturbed (1.5 Hz, 3 ms)",80,long,-26,100,1,,0,0
-"80 m disturbed (1.5 Hz, 3 ms)",80,long,-24,100,24,,0,0
-"80 m disturbed (1.5 Hz, 3 ms)",80,long,-22,100,84,,39,0
-"80 m disturbed (1.5 Hz, 3 ms)",80,long,-20,100,97,,100,0
-"80 m disturbed (1.5 Hz, 3 ms)",80,long,-18,100,99,,100,0
-80 m typical + two FT8 stations in the passband,80,short,-20,100,6,6,91,0
-80 m typical + two FT8 stations in the passband,80,short,-16,100,67,77,100,0
-80 m typical + two FT8 stations in the passband,80,short,-12,100,84,89,100,0
-80 m typical + two FT8 stations in the passband,80,short,-8,100,82,82,100,0
-80 m typical + two FT8 stations in the passband,80,long,-28,100,0,,0,0
-80 m typical + two FT8 stations in the passband,80,long,-24,100,32,,47,0
-80 m typical + two FT8 stations in the passband,80,long,-20,100,85,,100,0
-80 m typical + two FT8 stations in the passband,80,long,-16,100,86,,100,0
-80 m typical + FT8 station on Kestrel's frequency,80,short,-20,100,0,0,99,0
-80 m typical + FT8 station on Kestrel's frequency,80,short,-16,100,0,0,100,0
-80 m typical + FT8 station on Kestrel's frequency,80,short,-12,100,0,0,100,0
-80 m typical + FT8 station on Kestrel's frequency,80,short,-8,100,0,0,100,0
-80 m typical + FT8 station on Kestrel's frequency,80,long,-28,100,0,,0,0
-80 m typical + FT8 station on Kestrel's frequency,80,long,-24,100,0,,60,0
-80 m typical + FT8 station on Kestrel's frequency,80,long,-20,100,0,,100,0
-80 m typical + FT8 station on Kestrel's frequency,80,long,-16,100,11,,100,0
-80 m typical + carrier on Kestrel's frequency,80,short,-20,100,8,8,94,0
-80 m typical + carrier on Kestrel's frequency,80,short,-16,100,95,97,100,0
-80 m typical + carrier on Kestrel's frequency,80,short,-12,100,100,100,100,0
-80 m typical + carrier on Kestrel's frequency,80,short,-8,100,100,100,100,0
-80 m typical + carrier on Kestrel's frequency,80,long,-28,100,0,,0,0
-80 m typical + carrier on Kestrel's frequency,80,long,-24,100,29,,68,0
-80 m typical + carrier on Kestrel's frequency,80,long,-20,100,94,,100,0
-80 m typical + carrier on Kestrel's frequency,80,long,-16,100,99,,100,0
-"40 m quiet (0.1 Hz, 0.5 ms)",40,short,-24,100,1,0,20,0
-"40 m quiet (0.1 Hz, 0.5 ms)",40,short,-22,100,18,18,88,0
-"40 m quiet (0.1 Hz, 0.5 ms)",40,short,-20,100,72,76,100,0
-"40 m quiet (0.1 Hz, 0.5 ms)",40,short,-18,100,94,95,100,0
-"40 m quiet (0.1 Hz, 0.5 ms)",40,short,-16,100,95,100,100,0
-"40 m quiet (0.1 Hz, 0.5 ms)",40,short,-14,100,97,100,100,0
-"40 m quiet (0.1 Hz, 0.5 ms)",40,short,-12,100,99,100,100,0
-"40 m quiet (0.1 Hz, 0.5 ms)",40,short,-10,100,99,100,100,0
-"40 m quiet (0.1 Hz, 0.5 ms)",40,long,-32,100,0,,0,0
-"40 m quiet (0.1 Hz, 0.5 ms)",40,long,-30,100,0,,0,0
-"40 m quiet (0.1 Hz, 0.5 ms)",40,long,-28,100,11,,14,0
-"40 m quiet (0.1 Hz, 0.5 ms)",40,long,-26,100,37,,66,0
-"40 m quiet (0.1 Hz, 0.5 ms)",40,long,-24,100,82,,98,0
-"40 m quiet (0.1 Hz, 0.5 ms)",40,long,-22,100,87,,100,0
-"40 m quiet (0.1 Hz, 0.5 ms)",40,long,-20,100,93,,100,0
-"40 m quiet (0.1 Hz, 0.5 ms)",40,long,-18,100,92,,100,0
-"40 m typical sky wave (0.5 Hz, 1 ms)",40,short,-24,100,0,0,0,0
-"40 m typical sky wave (0.5 Hz, 1 ms)",40,short,-22,100,6,6,76,0
-"40 m typical sky wave (0.5 Hz, 1 ms)",40,short,-20,100,82,84,100,0
-"40 m typical sky wave (0.5 Hz, 1 ms)",40,short,-18,100,97,98,100,0
-"40 m typical sky wave (0.5 Hz, 1 ms)",40,short,-16,100,100,100,100,0
-"40 m typical sky wave (0.5 Hz, 1 ms)",40,short,-14,100,100,100,100,0
-"40 m typical sky wave (0.5 Hz, 1 ms)",40,short,-12,100,100,100,100,0
-"40 m typical sky wave (0.5 Hz, 1 ms)",40,short,-10,100,100,100,100,0
-"40 m typical sky wave (0.5 Hz, 1 ms)",40,long,-32,100,0,,0,0
-"40 m typical sky wave (0.5 Hz, 1 ms)",40,long,-30,100,0,,0,0
-"40 m typical sky wave (0.5 Hz, 1 ms)",40,long,-28,100,1,,0,0
-"40 m typical sky wave (0.5 Hz, 1 ms)",40,long,-26,100,26,,26,0
-"40 m typical sky wave (0.5 Hz, 1 ms)",40,long,-24,100,80,,99,0
-"40 m typical sky wave (0.5 Hz, 1 ms)",40,long,-22,100,98,,100,0
-"40 m typical sky wave (0.5 Hz, 1 ms)",40,long,-20,100,98,,100,0
-"40 m typical sky wave (0.5 Hz, 1 ms)",40,long,-18,100,99,,100,0
-"40 m flutter (4.6 Hz, 2 ms)",40,short,-24,100,0,0,0,0
-"40 m flutter (4.6 Hz, 2 ms)",40,short,-22,100,0,0,0,0
-"40 m flutter (4.6 Hz, 2 ms)",40,short,-20,100,9,6,0,0
-"40 m flutter (4.6 Hz, 2 ms)",40,short,-18,100,84,83,29,0
-"40 m flutter (4.6 Hz, 2 ms)",40,short,-16,100,99,100,100,0
-"40 m flutter (4.6 Hz, 2 ms)",40,short,-14,100,99,100,100,0
-"40 m flutter (4.6 Hz, 2 ms)",40,short,-12,100,99,100,100,0
-"40 m flutter (4.6 Hz, 2 ms)",40,short,-10,100,100,100,100,0
-"40 m flutter (4.6 Hz, 2 ms)",40,long,-32,100,0,,0,0
-"40 m flutter (4.6 Hz, 2 ms)",40,long,-30,100,0,,0,0
-"40 m flutter (4.6 Hz, 2 ms)",40,long,-28,100,0,,0,0
-"40 m flutter (4.6 Hz, 2 ms)",40,long,-26,100,0,,0,0
-"40 m flutter (4.6 Hz, 2 ms)",40,long,-24,100,5,,0,0
-"40 m flutter (4.6 Hz, 2 ms)",40,long,-22,100,61,,2,0
-"40 m flutter (4.6 Hz, 2 ms)",40,long,-20,100,92,,95,0
-"40 m flutter (4.6 Hz, 2 ms)",40,long,-18,100,91,,100,0
-40 m quiet + two FT8 stations in the passband,40,short,-20,100,45,52,100,0
-40 m quiet + two FT8 stations in the passband,40,short,-16,100,76,80,100,0
-40 m quiet + two FT8 stations in the passband,40,short,-12,100,76,82,100,0
-40 m quiet + two FT8 stations in the passband,40,short,-8,100,85,86,100,0
-40 m quiet + two FT8 stations in the passband,40,long,-28,100,11,,9,0
-40 m quiet + two FT8 stations in the passband,40,long,-24,100,63,,99,0
-40 m quiet + two FT8 stations in the passband,40,long,-20,100,79,,100,0
-40 m quiet + two FT8 stations in the passband,40,long,-16,100,86,,100,0
-40 m quiet + FT8 station on Kestrel's frequency,40,short,-20,100,0,0,100,0
-40 m quiet + FT8 station on Kestrel's frequency,40,short,-16,100,0,0,100,0
-40 m quiet + FT8 station on Kestrel's frequency,40,short,-12,100,0,0,100,0
-40 m quiet + FT8 station on Kestrel's frequency,40,short,-8,100,0,0,100,0
-40 m quiet + FT8 station on Kestrel's frequency,40,long,-28,100,0,,10,0
-40 m quiet + FT8 station on Kestrel's frequency,40,long,-24,100,0,,98,0
-40 m quiet + FT8 station on Kestrel's frequency,40,long,-20,100,2,,100,0
-40 m quiet + FT8 station on Kestrel's frequency,40,long,-16,100,31,,100,0
-40 m quiet + carrier on Kestrel's frequency,40,short,-20,100,49,55,100,0
-40 m quiet + carrier on Kestrel's frequency,40,short,-16,100,94,99,100,0
-40 m quiet + carrier on Kestrel's frequency,40,short,-12,100,100,100,100,0
-40 m quiet + carrier on Kestrel's frequency,40,short,-8,100,99,100,100,0
-40 m quiet + carrier on Kestrel's frequency,40,long,-28,100,2,,9,0
-40 m quiet + carrier on Kestrel's frequency,40,long,-24,100,80,,97,0
-40 m quiet + carrier on Kestrel's frequency,40,long,-20,100,90,,100,0
-40 m quiet + carrier on Kestrel's frequency,40,long,-16,100,96,,100,0
-20 m steady weak path,20,short,-24,100,0,0,0,0
-20 m steady weak path,20,short,-22,100,21,18,100,0
-20 m steady weak path,20,short,-20,100,100,100,100,0
-20 m steady weak path,20,short,-18,100,100,100,100,0
-20 m steady weak path,20,short,-16,100,100,100,100,0
-20 m steady weak path,20,short,-14,100,100,100,100,0
-20 m steady weak path,20,short,-12,100,100,100,100,0
-20 m steady weak path,20,short,-10,100,100,100,100,0
-20 m steady weak path,20,long,-32,100,0,,0,0
-20 m steady weak path,20,long,-30,100,0,,0,0
-20 m steady weak path,20,long,-28,100,1,,0,0
-20 m steady weak path,20,long,-26,100,57,,70,0
-20 m steady weak path,20,long,-24,100,100,,100,0
-20 m steady weak path,20,long,-22,100,100,,100,0
-20 m steady weak path,20,long,-20,100,100,,100,0
-20 m steady weak path,20,long,-18,100,100,,100,0
-"20 m sky wave (0.5 Hz, 1 ms)",20,short,-24,100,0,0,0,0
-"20 m sky wave (0.5 Hz, 1 ms)",20,short,-22,100,0,0,33,0
-"20 m sky wave (0.5 Hz, 1 ms)",20,short,-20,100,7,4,100,0
-"20 m sky wave (0.5 Hz, 1 ms)",20,short,-18,100,89,90,100,0
-"20 m sky wave (0.5 Hz, 1 ms)",20,short,-16,100,100,100,100,0
-"20 m sky wave (0.5 Hz, 1 ms)",20,short,-14,100,100,100,100,0
-"20 m sky wave (0.5 Hz, 1 ms)",20,short,-12,100,100,100,100,0
-"20 m sky wave (0.5 Hz, 1 ms)",20,short,-10,100,100,100,100,0
-"20 m sky wave (0.5 Hz, 1 ms)",20,long,-32,100,0,,0,0
-"20 m sky wave (0.5 Hz, 1 ms)",20,long,-30,100,0,,0,0
-"20 m sky wave (0.5 Hz, 1 ms)",20,long,-28,100,0,,0,0
-"20 m sky wave (0.5 Hz, 1 ms)",20,long,-26,100,3,,8,0
-"20 m sky wave (0.5 Hz, 1 ms)",20,long,-24,100,34,,93,0
-"20 m sky wave (0.5 Hz, 1 ms)",20,long,-22,100,91,,100,0
-"20 m sky wave (0.5 Hz, 1 ms)",20,long,-20,100,99,,100,0
-"20 m sky wave (0.5 Hz, 1 ms)",20,long,-18,100,98,,100,0
-"20 m scatter (3 Hz, 2 ms)",20,short,-24,100,0,0,0,0
-"20 m scatter (3 Hz, 2 ms)",20,short,-22,100,0,0,0,0
-"20 m scatter (3 Hz, 2 ms)",20,short,-20,100,0,0,0,0
-"20 m scatter (3 Hz, 2 ms)",20,short,-18,100,78,71,73,0
-"20 m scatter (3 Hz, 2 ms)",20,short,-16,100,100,98,100,0
-"20 m scatter (3 Hz, 2 ms)",20,short,-14,100,100,100,100,0
-"20 m scatter (3 Hz, 2 ms)",20,short,-12,100,100,100,100,0
-"20 m scatter (3 Hz, 2 ms)",20,short,-10,100,100,100,100,0
-"20 m scatter (3 Hz, 2 ms)",20,long,-32,100,0,,0,0
-"20 m scatter (3 Hz, 2 ms)",20,long,-30,100,0,,0,0
-"20 m scatter (3 Hz, 2 ms)",20,long,-28,100,0,,0,0
-"20 m scatter (3 Hz, 2 ms)",20,long,-26,100,0,,0,0
-"20 m scatter (3 Hz, 2 ms)",20,long,-24,100,1,,0,0
-"20 m scatter (3 Hz, 2 ms)",20,long,-22,100,66,,10,0
-"20 m scatter (3 Hz, 2 ms)",20,long,-20,100,94,,98,0
-"20 m scatter (3 Hz, 2 ms)",20,long,-18,100,98,,100,0
-20 m sky wave + two FT8 stations in the passband,20,short,-20,100,13,15,96,0
-20 m sky wave + two FT8 stations in the passband,20,short,-16,100,74,78,100,0
-20 m sky wave + two FT8 stations in the passband,20,short,-12,100,69,72,100,0
-20 m sky wave + two FT8 stations in the passband,20,short,-8,100,76,76,100,0
-20 m sky wave + two FT8 stations in the passband,20,long,-28,100,0,,0,0
-20 m sky wave + two FT8 stations in the passband,20,long,-24,100,26,,82,0
-20 m sky wave + two FT8 stations in the passband,20,long,-20,100,81,,100,0
-20 m sky wave + two FT8 stations in the passband,20,long,-16,100,89,,100,0
-20 m sky wave + FT8 station on Kestrel's frequency,20,short,-20,100,0,0,100,0
-20 m sky wave + FT8 station on Kestrel's frequency,20,short,-16,100,0,0,100,0
-20 m sky wave + FT8 station on Kestrel's frequency,20,short,-12,100,0,0,100,0
-20 m sky wave + FT8 station on Kestrel's frequency,20,short,-8,100,0,0,100,0
-20 m sky wave + FT8 station on Kestrel's frequency,20,long,-28,100,0,,0,0
-20 m sky wave + FT8 station on Kestrel's frequency,20,long,-24,100,0,,96,0
-20 m sky wave + FT8 station on Kestrel's frequency,20,long,-20,100,0,,100,0
-20 m sky wave + FT8 station on Kestrel's frequency,20,long,-16,100,3,,100,0
-20 m sky wave + carrier on Kestrel's frequency,20,short,-20,100,5,6,100,0
-20 m sky wave + carrier on Kestrel's frequency,20,short,-16,100,98,98,100,0
-20 m sky wave + carrier on Kestrel's frequency,20,short,-12,100,100,100,100,0
-20 m sky wave + carrier on Kestrel's frequency,20,short,-8,100,100,100,100,0
-20 m sky wave + carrier on Kestrel's frequency,20,long,-28,100,0,,0,0
-20 m sky wave + carrier on Kestrel's frequency,20,long,-24,100,20,,92,0
-20 m sky wave + carrier on Kestrel's frequency,20,long,-20,100,94,,100,0
-20 m sky wave + carrier on Kestrel's frequency,20,long,-16,100,94,,100,0
+scenario,band,class,snr_db,trials,kestrel,kestrel_start_given,fbmc_ss,fbmc_ss_wrong,fbmc_ss_multicode,fbmc_ss_multicode_wrong,fbmc_ss_multicode_dense,fbmc_ss_multicode_dense_wrong
+"80 m typical (0.5 Hz, 1 ms)",80,short,-24,100,0,0,0,0,0,0,0,0
+"80 m typical (0.5 Hz, 1 ms)",80,short,-22,100,0,0,9,0,0,0,2,0
+"80 m typical (0.5 Hz, 1 ms)",80,short,-20,100,15,16,99,0,28,0,88,0
+"80 m typical (0.5 Hz, 1 ms)",80,short,-18,100,73,74,100,0,99,0,100,0
+"80 m typical (0.5 Hz, 1 ms)",80,short,-16,100,95,98,100,0,100,0,100,0
+"80 m typical (0.5 Hz, 1 ms)",80,short,-14,100,100,100,100,0,100,0,100,0
+"80 m typical (0.5 Hz, 1 ms)",80,short,-12,100,100,100,100,0,100,0,100,0
+"80 m typical (0.5 Hz, 1 ms)",80,short,-10,100,100,100,100,0,100,0,100,0
+"80 m typical (0.5 Hz, 1 ms)",80,long,-32,100,0,,0,0,0,0,0,0
+"80 m typical (0.5 Hz, 1 ms)",80,long,-30,100,0,,0,0,0,0,0,0
+"80 m typical (0.5 Hz, 1 ms)",80,long,-28,100,0,,0,0,0,0,0,0
+"80 m typical (0.5 Hz, 1 ms)",80,long,-26,100,2,,3,0,0,0,0,0
+"80 m typical (0.5 Hz, 1 ms)",80,long,-24,100,34,,76,0,1,0,12,0
+"80 m typical (0.5 Hz, 1 ms)",80,long,-22,100,87,,100,0,38,0,98,0
+"80 m typical (0.5 Hz, 1 ms)",80,long,-20,100,95,,100,0,99,0,100,0
+"80 m typical (0.5 Hz, 1 ms)",80,long,-18,100,95,,100,0,100,0,100,0
+"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,short,-24,100,0,0,0,0,0,0,0,0
+"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,short,-22,100,0,0,24,0,0,0,9,0
+"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,short,-20,100,15,15,100,0,52,0,95,0
+"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,short,-18,100,70,69,100,0,100,0,100,0
+"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,short,-16,100,96,98,100,0,100,0,100,0
+"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,short,-14,100,98,100,100,0,100,0,100,0
+"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,short,-12,100,100,100,100,0,100,0,100,0
+"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,short,-10,100,100,100,100,0,100,0,100,0
+"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,long,-32,100,0,,0,0,0,0,0,0
+"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,long,-30,100,0,,0,0,0,0,0,0
+"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,long,-28,100,0,,0,0,0,0,0,0
+"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,long,-26,100,8,,12,0,0,0,1,0
+"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,long,-24,100,44,,83,0,2,0,38,0
+"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,long,-22,100,85,,100,0,67,0,97,0
+"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,long,-20,100,92,,100,0,99,0,100,0
+"80 m slow NVIS (0.3 Hz, 0.8 ms, uneven paths)",80,long,-18,100,98,,100,0,100,0,100,0
+"80 m disturbed (1.5 Hz, 3 ms)",80,short,-24,100,0,0,0,0,0,0,0,0
+"80 m disturbed (1.5 Hz, 3 ms)",80,short,-22,100,0,0,0,0,0,0,0,0
+"80 m disturbed (1.5 Hz, 3 ms)",80,short,-20,100,3,3,1,0,0,0,0,0
+"80 m disturbed (1.5 Hz, 3 ms)",80,short,-18,100,67,63,97,0,1,0,49,0
+"80 m disturbed (1.5 Hz, 3 ms)",80,short,-16,100,100,99,100,0,98,0,100,0
+"80 m disturbed (1.5 Hz, 3 ms)",80,short,-14,100,100,100,100,0,100,0,100,0
+"80 m disturbed (1.5 Hz, 3 ms)",80,short,-12,100,100,100,100,0,100,0,100,0
+"80 m disturbed (1.5 Hz, 3 ms)",80,short,-10,100,100,100,100,0,100,0,100,0
+"80 m disturbed (1.5 Hz, 3 ms)",80,long,-32,100,0,,0,0,0,0,0,0
+"80 m disturbed (1.5 Hz, 3 ms)",80,long,-30,100,0,,0,0,0,0,0,0
+"80 m disturbed (1.5 Hz, 3 ms)",80,long,-28,100,0,,0,0,0,0,0,0
+"80 m disturbed (1.5 Hz, 3 ms)",80,long,-26,100,1,,0,0,0,0,0,0
+"80 m disturbed (1.5 Hz, 3 ms)",80,long,-24,100,24,,0,0,0,0,0,0
+"80 m disturbed (1.5 Hz, 3 ms)",80,long,-22,100,84,,39,0,0,0,1,0
+"80 m disturbed (1.5 Hz, 3 ms)",80,long,-20,100,97,,100,0,9,0,69,0
+"80 m disturbed (1.5 Hz, 3 ms)",80,long,-18,100,99,,100,0,97,0,100,0
+80 m typical + two FT8 stations in the passband,80,short,-20,100,6,6,91,0,15,0,58,0
+80 m typical + two FT8 stations in the passband,80,short,-16,100,67,77,100,0,100,0,100,0
+80 m typical + two FT8 stations in the passband,80,short,-12,100,84,89,100,0,100,0,100,0
+80 m typical + two FT8 stations in the passband,80,short,-8,100,82,82,100,0,100,0,100,0
+80 m typical + two FT8 stations in the passband,80,long,-28,100,0,,0,0,0,0,0,0
+80 m typical + two FT8 stations in the passband,80,long,-24,100,32,,47,0,0,0,5,0
+80 m typical + two FT8 stations in the passband,80,long,-20,100,85,,100,0,97,0,100,0
+80 m typical + two FT8 stations in the passband,80,long,-16,100,86,,100,0,100,0,100,0
+80 m typical + FT8 station on Kestrel's frequency,80,short,-20,100,0,0,99,0,18,0,78,0
+80 m typical + FT8 station on Kestrel's frequency,80,short,-16,100,0,0,100,0,100,0,100,0
+80 m typical + FT8 station on Kestrel's frequency,80,short,-12,100,0,0,100,0,100,0,100,0
+80 m typical + FT8 station on Kestrel's frequency,80,short,-8,100,0,0,100,0,100,0,100,0
+80 m typical + FT8 station on Kestrel's frequency,80,long,-28,100,0,,0,0,0,0,0,0
+80 m typical + FT8 station on Kestrel's frequency,80,long,-24,100,0,,60,0,0,0,13,0
+80 m typical + FT8 station on Kestrel's frequency,80,long,-20,100,0,,100,0,98,0,100,0
+80 m typical + FT8 station on Kestrel's frequency,80,long,-16,100,11,,100,0,100,0,100,0
+80 m typical + carrier on Kestrel's frequency,80,short,-20,100,8,8,94,0,16,0,81,0
+80 m typical + carrier on Kestrel's frequency,80,short,-16,100,95,97,100,0,100,0,100,0
+80 m typical + carrier on Kestrel's frequency,80,short,-12,100,100,100,100,0,100,0,100,0
+80 m typical + carrier on Kestrel's frequency,80,short,-8,100,100,100,100,0,100,0,100,0
+80 m typical + carrier on Kestrel's frequency,80,long,-28,100,0,,0,0,0,0,0,0
+80 m typical + carrier on Kestrel's frequency,80,long,-24,100,29,,68,0,1,0,10,0
+80 m typical + carrier on Kestrel's frequency,80,long,-20,100,94,,100,0,99,0,100,0
+80 m typical + carrier on Kestrel's frequency,80,long,-16,100,99,,100,0,100,0,100,0
+"40 m quiet (0.1 Hz, 0.5 ms)",40,short,-24,100,1,0,20,0,0,0,5,0
+"40 m quiet (0.1 Hz, 0.5 ms)",40,short,-22,100,18,18,88,0,31,0,77,0
+"40 m quiet (0.1 Hz, 0.5 ms)",40,short,-20,100,72,76,100,0,98,0,99,0
+"40 m quiet (0.1 Hz, 0.5 ms)",40,short,-18,100,94,95,100,0,100,0,100,0
+"40 m quiet (0.1 Hz, 0.5 ms)",40,short,-16,100,95,100,100,0,100,0,100,0
+"40 m quiet (0.1 Hz, 0.5 ms)",40,short,-14,100,97,100,100,0,100,0,100,0
+"40 m quiet (0.1 Hz, 0.5 ms)",40,short,-12,100,99,100,100,0,100,0,100,0
+"40 m quiet (0.1 Hz, 0.5 ms)",40,short,-10,100,99,100,100,0,100,0,100,0
+"40 m quiet (0.1 Hz, 0.5 ms)",40,long,-32,100,0,,0,0,0,0,0,0
+"40 m quiet (0.1 Hz, 0.5 ms)",40,long,-30,100,0,,0,0,0,0,0,0
+"40 m quiet (0.1 Hz, 0.5 ms)",40,long,-28,100,11,,14,0,2,0,0,0
+"40 m quiet (0.1 Hz, 0.5 ms)",40,long,-26,100,37,,66,0,5,0,21,0
+"40 m quiet (0.1 Hz, 0.5 ms)",40,long,-24,100,82,,98,0,62,0,91,0
+"40 m quiet (0.1 Hz, 0.5 ms)",40,long,-22,100,87,,100,0,99,0,100,0
+"40 m quiet (0.1 Hz, 0.5 ms)",40,long,-20,100,93,,100,0,100,0,100,0
+"40 m quiet (0.1 Hz, 0.5 ms)",40,long,-18,100,92,,100,0,100,0,100,0
+"40 m typical sky wave (0.5 Hz, 1 ms)",40,short,-24,100,0,0,0,0,0,0,0,0
+"40 m typical sky wave (0.5 Hz, 1 ms)",40,short,-22,100,6,6,76,0,0,0,31,0
+"40 m typical sky wave (0.5 Hz, 1 ms)",40,short,-20,100,82,84,100,0,98,0,100,0
+"40 m typical sky wave (0.5 Hz, 1 ms)",40,short,-18,100,97,98,100,0,100,0,100,0
+"40 m typical sky wave (0.5 Hz, 1 ms)",40,short,-16,100,100,100,100,0,100,0,100,0
+"40 m typical sky wave (0.5 Hz, 1 ms)",40,short,-14,100,100,100,100,0,100,0,100,0
+"40 m typical sky wave (0.5 Hz, 1 ms)",40,short,-12,100,100,100,100,0,100,0,100,0
+"40 m typical sky wave (0.5 Hz, 1 ms)",40,short,-10,100,100,100,100,0,100,0,100,0
+"40 m typical sky wave (0.5 Hz, 1 ms)",40,long,-32,100,0,,0,0,0,0,0,0
+"40 m typical sky wave (0.5 Hz, 1 ms)",40,long,-30,100,0,,0,0,0,0,0,0
+"40 m typical sky wave (0.5 Hz, 1 ms)",40,long,-28,100,1,,0,0,0,0,0,0
+"40 m typical sky wave (0.5 Hz, 1 ms)",40,long,-26,100,26,,26,0,0,0,0,0
+"40 m typical sky wave (0.5 Hz, 1 ms)",40,long,-24,100,80,,99,0,19,0,65,0
+"40 m typical sky wave (0.5 Hz, 1 ms)",40,long,-22,100,98,,100,0,98,0,100,0
+"40 m typical sky wave (0.5 Hz, 1 ms)",40,long,-20,100,98,,100,0,100,0,100,0
+"40 m typical sky wave (0.5 Hz, 1 ms)",40,long,-18,100,99,,100,0,100,0,100,0
+"40 m flutter (4.6 Hz, 2 ms)",40,short,-24,100,0,0,0,0,0,0,0,0
+"40 m flutter (4.6 Hz, 2 ms)",40,short,-22,100,0,0,0,0,0,0,0,0
+"40 m flutter (4.6 Hz, 2 ms)",40,short,-20,100,9,6,0,0,0,0,0,0
+"40 m flutter (4.6 Hz, 2 ms)",40,short,-18,100,84,83,29,0,0,0,0,0
+"40 m flutter (4.6 Hz, 2 ms)",40,short,-16,100,99,100,100,0,9,0,100,0
+"40 m flutter (4.6 Hz, 2 ms)",40,short,-14,100,99,100,100,0,100,0,100,0
+"40 m flutter (4.6 Hz, 2 ms)",40,short,-12,100,99,100,100,0,100,0,100,0
+"40 m flutter (4.6 Hz, 2 ms)",40,short,-10,100,100,100,100,0,100,0,100,0
+"40 m flutter (4.6 Hz, 2 ms)",40,long,-32,100,0,,0,0,0,0,0,0
+"40 m flutter (4.6 Hz, 2 ms)",40,long,-30,100,0,,0,0,0,0,0,0
+"40 m flutter (4.6 Hz, 2 ms)",40,long,-28,100,0,,0,0,0,0,0,0
+"40 m flutter (4.6 Hz, 2 ms)",40,long,-26,100,0,,0,0,0,0,0,0
+"40 m flutter (4.6 Hz, 2 ms)",40,long,-24,100,5,,0,0,0,0,0,0
+"40 m flutter (4.6 Hz, 2 ms)",40,long,-22,100,61,,2,0,0,0,0,0
+"40 m flutter (4.6 Hz, 2 ms)",40,long,-20,100,92,,95,0,0,0,9,0
+"40 m flutter (4.6 Hz, 2 ms)",40,long,-18,100,91,,100,0,43,0,100,0
+40 m quiet + two FT8 stations in the passband,40,short,-20,100,45,52,100,0,86,0,98,0
+40 m quiet + two FT8 stations in the passband,40,short,-16,100,76,80,100,0,100,0,100,0
+40 m quiet + two FT8 stations in the passband,40,short,-12,100,76,82,100,0,100,0,100,0
+40 m quiet + two FT8 stations in the passband,40,short,-8,100,85,86,100,0,100,0,100,0
+40 m quiet + two FT8 stations in the passband,40,long,-28,100,11,,9,0,0,0,0,0
+40 m quiet + two FT8 stations in the passband,40,long,-24,100,63,,99,0,38,0,73,0
+40 m quiet + two FT8 stations in the passband,40,long,-20,100,79,,100,0,100,0,100,0
+40 m quiet + two FT8 stations in the passband,40,long,-16,100,86,,100,0,100,0,100,0
+40 m quiet + FT8 station on Kestrel's frequency,40,short,-20,100,0,0,100,0,98,0,100,0
+40 m quiet + FT8 station on Kestrel's frequency,40,short,-16,100,0,0,100,0,100,0,100,0
+40 m quiet + FT8 station on Kestrel's frequency,40,short,-12,100,0,0,100,0,100,0,100,0
+40 m quiet + FT8 station on Kestrel's frequency,40,short,-8,100,0,0,100,0,100,0,100,0
+40 m quiet + FT8 station on Kestrel's frequency,40,long,-28,100,0,,10,0,0,0,0,0
+40 m quiet + FT8 station on Kestrel's frequency,40,long,-24,100,0,,98,0,51,0,77,0
+40 m quiet + FT8 station on Kestrel's frequency,40,long,-20,100,2,,100,0,100,0,100,0
+40 m quiet + FT8 station on Kestrel's frequency,40,long,-16,100,31,,100,0,100,0,100,0
+40 m quiet + carrier on Kestrel's frequency,40,short,-20,100,49,55,100,0,94,0,100,0
+40 m quiet + carrier on Kestrel's frequency,40,short,-16,100,94,99,100,0,100,0,100,0
+40 m quiet + carrier on Kestrel's frequency,40,short,-12,100,100,100,100,0,100,0,100,0
+40 m quiet + carrier on Kestrel's frequency,40,short,-8,100,99,100,100,0,100,0,100,0
+40 m quiet + carrier on Kestrel's frequency,40,long,-28,100,2,,9,0,0,0,1,0
+40 m quiet + carrier on Kestrel's frequency,40,long,-24,100,80,,97,0,46,0,83,0
+40 m quiet + carrier on Kestrel's frequency,40,long,-20,100,90,,100,0,100,0,100,0
+40 m quiet + carrier on Kestrel's frequency,40,long,-16,100,96,,100,0,100,0,100,0
+20 m steady weak path,20,short,-24,100,0,0,0,0,0,0,0,0
+20 m steady weak path,20,short,-22,100,21,18,100,0,2,0,86,0
+20 m steady weak path,20,short,-20,100,100,100,100,0,100,0,100,0
+20 m steady weak path,20,short,-18,100,100,100,100,0,100,0,100,0
+20 m steady weak path,20,short,-16,100,100,100,100,0,100,0,100,0
+20 m steady weak path,20,short,-14,100,100,100,100,0,100,0,100,0
+20 m steady weak path,20,short,-12,100,100,100,100,0,100,0,100,0
+20 m steady weak path,20,short,-10,100,100,100,100,0,100,0,100,0
+20 m steady weak path,20,long,-32,100,0,,0,0,0,0,0,0
+20 m steady weak path,20,long,-30,100,0,,0,0,0,0,0,0
+20 m steady weak path,20,long,-28,100,1,,0,0,0,0,0,0
+20 m steady weak path,20,long,-26,100,57,,70,0,0,0,0,0
+20 m steady weak path,20,long,-24,100,100,,100,0,30,0,98,0
+20 m steady weak path,20,long,-22,100,100,,100,0,100,0,100,0
+20 m steady weak path,20,long,-20,100,100,,100,0,100,0,100,0
+20 m steady weak path,20,long,-18,100,100,,100,0,100,0,100,0
+"20 m sky wave (0.5 Hz, 1 ms)",20,short,-24,100,0,0,0,0,0,0,0,0
+"20 m sky wave (0.5 Hz, 1 ms)",20,short,-22,100,0,0,33,0,0,0,5,0
+"20 m sky wave (0.5 Hz, 1 ms)",20,short,-20,100,7,4,100,0,75,0,100,0
+"20 m sky wave (0.5 Hz, 1 ms)",20,short,-18,100,89,90,100,0,100,0,100,0
+"20 m sky wave (0.5 Hz, 1 ms)",20,short,-16,100,100,100,100,0,100,0,100,0
+"20 m sky wave (0.5 Hz, 1 ms)",20,short,-14,100,100,100,100,0,100,0,100,0
+"20 m sky wave (0.5 Hz, 1 ms)",20,short,-12,100,100,100,100,0,100,0,100,0
+"20 m sky wave (0.5 Hz, 1 ms)",20,short,-10,100,100,100,100,0,100,0,100,0
+"20 m sky wave (0.5 Hz, 1 ms)",20,long,-32,100,0,,0,0,0,0,0,0
+"20 m sky wave (0.5 Hz, 1 ms)",20,long,-30,100,0,,0,0,0,0,0,0
+"20 m sky wave (0.5 Hz, 1 ms)",20,long,-28,100,0,,0,0,0,0,0,0
+"20 m sky wave (0.5 Hz, 1 ms)",20,long,-26,100,3,,8,0,0,0,1,0
+"20 m sky wave (0.5 Hz, 1 ms)",20,long,-24,100,34,,93,0,4,0,41,0
+"20 m sky wave (0.5 Hz, 1 ms)",20,long,-22,100,91,,100,0,85,0,100,0
+"20 m sky wave (0.5 Hz, 1 ms)",20,long,-20,100,99,,100,0,100,0,100,0
+"20 m sky wave (0.5 Hz, 1 ms)",20,long,-18,100,98,,100,0,100,0,100,0
+"20 m scatter (3 Hz, 2 ms)",20,short,-24,100,0,0,0,0,0,0,0,0
+"20 m scatter (3 Hz, 2 ms)",20,short,-22,100,0,0,0,0,0,0,0,0
+"20 m scatter (3 Hz, 2 ms)",20,short,-20,100,0,0,0,0,0,0,0,0
+"20 m scatter (3 Hz, 2 ms)",20,short,-18,100,78,71,73,0,0,0,1,0
+"20 m scatter (3 Hz, 2 ms)",20,short,-16,100,100,98,100,0,49,0,100,0
+"20 m scatter (3 Hz, 2 ms)",20,short,-14,100,100,100,100,0,100,0,100,0
+"20 m scatter (3 Hz, 2 ms)",20,short,-12,100,100,100,100,0,100,0,100,0
+"20 m scatter (3 Hz, 2 ms)",20,short,-10,100,100,100,100,0,100,0,100,0
+"20 m scatter (3 Hz, 2 ms)",20,long,-32,100,0,,0,0,0,0,0,0
+"20 m scatter (3 Hz, 2 ms)",20,long,-30,100,0,,0,0,0,0,0,0
+"20 m scatter (3 Hz, 2 ms)",20,long,-28,100,0,,0,0,0,0,0,0
+"20 m scatter (3 Hz, 2 ms)",20,long,-26,100,0,,0,0,0,0,0,0
+"20 m scatter (3 Hz, 2 ms)",20,long,-24,100,1,,0,0,0,1,0,0
+"20 m scatter (3 Hz, 2 ms)",20,long,-22,100,66,,10,0,0,0,0,0
+"20 m scatter (3 Hz, 2 ms)",20,long,-20,100,94,,98,0,0,0,27,0
+"20 m scatter (3 Hz, 2 ms)",20,long,-18,100,98,,100,0,89,0,100,0
+20 m sky wave + two FT8 stations in the passband,20,short,-20,100,13,15,96,0,25,0,93,0
+20 m sky wave + two FT8 stations in the passband,20,short,-16,100,74,78,100,0,100,0,100,0
+20 m sky wave + two FT8 stations in the passband,20,short,-12,100,69,72,100,0,100,0,100,0
+20 m sky wave + two FT8 stations in the passband,20,short,-8,100,76,76,100,0,100,0,100,0
+20 m sky wave + two FT8 stations in the passband,20,long,-28,100,0,,0,0,0,0,0,0
+20 m sky wave + two FT8 stations in the passband,20,long,-24,100,26,,82,0,1,0,19,0
+20 m sky wave + two FT8 stations in the passband,20,long,-20,100,81,,100,0,99,0,100,0
+20 m sky wave + two FT8 stations in the passband,20,long,-16,100,89,,100,0,100,0,100,0
+20 m sky wave + FT8 station on Kestrel's frequency,20,short,-20,100,0,0,100,0,63,0,98,0
+20 m sky wave + FT8 station on Kestrel's frequency,20,short,-16,100,0,0,100,0,100,0,100,0
+20 m sky wave + FT8 station on Kestrel's frequency,20,short,-12,100,0,0,100,0,100,0,100,0
+20 m sky wave + FT8 station on Kestrel's frequency,20,short,-8,100,0,0,100,0,100,0,100,0
+20 m sky wave + FT8 station on Kestrel's frequency,20,long,-28,100,0,,0,0,0,0,0,0
+20 m sky wave + FT8 station on Kestrel's frequency,20,long,-24,100,0,,96,0,2,0,38,0
+20 m sky wave + FT8 station on Kestrel's frequency,20,long,-20,100,0,,100,0,100,0,100,0
+20 m sky wave + FT8 station on Kestrel's frequency,20,long,-16,100,3,,100,0,100,0,100,0
+20 m sky wave + carrier on Kestrel's frequency,20,short,-20,100,5,6,100,0,64,0,99,0
+20 m sky wave + carrier on Kestrel's frequency,20,short,-16,100,98,98,100,0,100,0,100,0
+20 m sky wave + carrier on Kestrel's frequency,20,short,-12,100,100,100,100,0,100,0,100,0
+20 m sky wave + carrier on Kestrel's frequency,20,short,-8,100,100,100,100,0,100,0,100,0
+20 m sky wave + carrier on Kestrel's frequency,20,long,-28,100,0,,0,0,0,0,0,0
+20 m sky wave + carrier on Kestrel's frequency,20,long,-24,100,20,,92,0,4,0,39,0
+20 m sky wave + carrier on Kestrel's frequency,20,long,-20,100,94,,100,0,100,0,100,0
+20 m sky wave + carrier on Kestrel's frequency,20,long,-16,100,94,,100,0,100,0,100,0

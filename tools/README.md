@@ -200,7 +200,7 @@ python tools/burst_study.py wav recording.wav ...
 python tools/fbmc_study.py --trials 100 --pool80 <folder> --pool40 <folder> --pool20 <folder>
 ```
 
-Nothing in it is part of the Kestrel signal. It builds an FBMC-SS style test waveform (16 subcarriers 150 Hz apart filling 300 to 2700 Hz, the same symbol on all of them, 75 symbols a second, pilots every fourth symbol) that carries exactly what a Kestrel frame carries, with the same code, airtime and average power, and sends both through 18 scenarios on 80, 40 and 20 m: fading taken from the on-air logs, real band noise from recordings made on each band (`make_noise_pool.py`; one pool folder per band), and FT8 stations or a carrier in the passband. "short" is an L0 message frame of 38 characters, "long" is the long frame. The FBMC-SS receiver is told the frame's exact start and frequency; Kestrel's has to find its own. Writes `results/fbmc_study.csv`. About an hour on 22 cores.
+Nothing in it is part of the Kestrel signal. It builds an FBMC-SS style test waveform (16 subcarriers 150 Hz apart filling 300 to 2700 Hz, the same symbol on all of them, 75 symbols a second, pilots every fourth symbol) that carries exactly what a Kestrel frame carries, with the same code, airtime and average power, and sends both through 18 scenarios on 80, 40 and 20 m: fading taken from the on-air logs, real band noise from recordings made on each band (`make_noise_pool.py`; one pool folder per band), and FT8 stations or a carrier in the passband. "short" is an L0 message frame of 38 characters, "long" is the long frame. The FBMC-SS receiver is told the frame's exact start and frequency; Kestrel's has to find its own. Writes `results/fbmc_study.csv`. About two hours on 22 cores (55 minutes of it for the multicode frames described below).
 
 What it found (the lowest SNR in 2.5 kHz from which nine frames in ten arrive):
 
@@ -217,6 +217,22 @@ What it found (the lowest SNR in 2.5 kHz from which nine frames in ten arrive):
 | 20 m scatter (3 Hz, 2 ms) | -16 | -16 | -20 | -20 |
 
 Those are at equal average power. The FBMC-SS frame's peaks are 5.1 dB above its average and a Kestrel frame's are 0 dB, so a transmitter limited by its peak power (every SSB transceiver) sends the FBMC-SS frame 5.1 dB weaker: add 5.1 dB to its columns, and Kestrel is then level or ahead by 1 to 5 dB in every row. In fast fading FBMC-SS falls off a cliff below its figure (2 in 100 where Kestrel still delivers 61). Against interference FBMC-SS is far ahead: with an FT8 station at 0 dB on Kestrel's own tones Kestrel's short frames deliver none and FBMC-SS all; with two FT8 stations elsewhere in the passband Kestrel delivers 69 to 86 in 100 and FBMC-SS all. A spread-spectrum signal is not authorized below 222 MHz for U.S. amateurs (47 CFR 97.305), and it fills 2.4 kHz where a Kestrel frame fills 160 Hz.
+
+**The multicode scheme** of the Idaho National Laboratory paper on FBMC-SS for HF (Hunt, Farhang-Boroujeny and others, 2022) was added and run the same way: each symbol is sent with one of 16 orthogonal spreading patterns and so carries four coded bits instead of one. Two layouts, one symbol in nine known (the paper's) and one in four (as in the two-level frames above); `--multicode-only` runs these frames alone. The receiver goes round six times between reading the patterns and adding up each coded bit's repeats, which was worth about 2 dB. Nine in ten from, at equal average power:
+
+| Scenario | Two-level short | Multicode 1 in 4 | Multicode 1 in 9 | Two-level long | Multicode 1 in 4 | Multicode 1 in 9 |
+|---|---|---|---|---|---|---|
+| 80 m typical | -20 | -18 | -18 | -22 | -22 | -20 |
+| 80 m slow NVIS | -20 | -20 | -18 | -22 | -22 | -20 |
+| 80 m disturbed | -18 | -16 | -16 | -20 | -18 | -18 |
+| 40 m quiet | -20 | -20 | -20 | -24 | -24 | -22 |
+| 40 m typical sky wave | -20 | -20 | -20 | -24 | -22 | -22 |
+| 40 m flutter | -16 | -16 | -14 | -20 | -18 | none |
+| 20 m steady weak path | -22 | -20 | -20 | -24 | -24 | -22 |
+| 20 m sky wave | -20 | -20 | -18 | -24 | -22 | -20 |
+| 20 m scatter | -16 | -16 | -14 | -20 | -18 | none |
+
+Multicode never reaches lower than the two-level frame and is 2 dB short of it in about half the rows; with the paper's sparser known symbols it is level to 2 dB worse again and its long frames fail in fast fading. Its peaks are 5.6 dB above average (two-level: 5.1 dB), so at equal peak power it is a further half decibel behind. It keeps the interference immunity (every frame delivered from -16 dB with an FT8 station or a carrier on Kestrel's tones). The reason it does not help: at these signal levels each symbol arrives below the noise and the frame is carried by adding up many repeats, and there two-level symbols read against a known channel are already as good as a symbol can be; patterns that carry more bits a symbol pay off at the higher signal levels the paper works at, without a code. (Patterns: Fourier ones, each a shift of the symbol's pulse in time; Hadamard patterns measured 7.7 dB peak-to-average.)
 
 Found on the way: a noise pool cut from recordings made during contacts can hold the other station's Kestrel frames, and one made from the transmitting station's recordings can hold its own transmissions; both sit on Kestrel's tones and cost Kestrel frames in the simulator that noise alone would not. The pools used here had those stretches removed by hand. `make_noise_pool.py` does not yet reject them.
 

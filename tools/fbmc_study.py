@@ -41,6 +41,19 @@ band noise cut from receive recordings made on each band
 
 It writes results/fbmc_study.csv and prints, for every scenario, how many
 frames in a hundred each waveform delivered at each SNR.
+
+A second FBMC-SS waveform is tried beside the two-level one: the multicode
+scheme of Hunt, Farhang-Boroujeny and others ("Evaluation and Comparison of
+a New Robust Waveform Against Direct Sequence Spread Spectrum for HF", Idaho
+National Laboratory, 2022). Each symbol is sent with one of 16 orthogonal
+spreading patterns and so carries four coded bits, which the receiver reads
+by comparing the 16 patterns against what each subcarrier's channel would
+have made of them. Two layouts: a known symbol after every eight data
+symbols (the paper's) and every fourth symbol known (as in the two-level
+frames). The patterns here are Fourier ones (each a shift of the symbol's
+pulse in time), whose peaks measured 2 dB lower than Hadamard patterns'.
+Each multicode trial draws its own random numbers, so --multicode-only gives
+the figures a full run would.
 """
 
 import argparse  # reads the command-line options
@@ -53,6 +66,7 @@ from multiprocessing import Pool  # runs trials on several processor cores at on
 
 import numpy as np  # numerical arrays
 from scipy.signal import fftconvolve  # fast filtering
+from scipy.special import logsumexp  # adds probabilities held as logarithms
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the repository root (one level above tools/)
 sys.path.insert(0, ROOT)  # make "modem" and "sim" importable when run as a script
@@ -77,6 +91,9 @@ PREAMBLE = RS  # known symbols at the start of a frame (one second)
 PILOT_EVERY = 4  # after that, every fourth symbol is known
 SMOOTH_S = (1.0, 0.4, 2.5)  # channel smoothing times tried, in seconds (typical, fast and slow fading)
 NOISE_S = 2.0  # each subcarrier's noise level is measured over this long
+MC_BITS = 4  # coded bits one multicode symbol carries (it is one of K = 16 patterns)
+MC_ROUNDS = 6  # times the multicode receiver goes round between reading the patterns and adding up the repeats of each coded bit
+MC_PILOTS = (9, 4)  # multicode layouts tried: one symbol in nine known (the paper's: a known symbol after every eight data symbols), and one in four (as in the two-level frames)
 TEXT = "NEXT FRAME STUDY 12" * 2  # 38 characters: the 50-character class, like the on-air test messages
 SHORT_BITS = 402  # data bits of that frame's body, check value included (the k = 402 LDPC code)
 CALL, GRID = "Q1AAAA", "EM93ub"  # the long frame's made-up contents
@@ -197,11 +214,11 @@ def _smooth(values, kernel):  # smooth along time
     return fftconvolve(values, kernel[:, None], mode="same")  # every subcarrier at once
 
 
-def fb_soft(y, start, lay):  # the filter bank
-    """Return the matched-filter output of every subcarrier at every symbol (symbols by subcarriers), with the fixed phases taken off."""
+def fb_soft(y, start, lay, base=None):  # the filter bank
+    """Return the matched-filter output of every subcarrier at every symbol (symbols by subcarriers), with the fixed phases taken off (`base`: the frame's gains when they are not the two-level frames')."""
     frames = np.lib.stride_tricks.sliding_window_view(y[start:], TAPS)[::SPS][:lay["nsym"]]  # the stretch of audio under each symbol's pulse
     bins = np.fft.rfft(frames * pulse(), axis=1)[:, BIN0 + BIN_STEP * np.arange(K)]  # shaped, then one FFT bin per subcarrier
-    return bins * np.conj(gains())  # the transmitter's phases removed
+    return bins * np.conj(gains() if base is None else base)  # the transmitter's phases removed
 
 
 def fb_llrs(u, lay, coded_bits, smooth_s, extra=None):  # soft coded bits from the filter bank's output
@@ -244,6 +261,121 @@ def fb_receive(y, start, samples, coded_bits, decode):  # the FBMC-SS receiver
         if bits is not None:  # read
             return bits, f"{smooth_s:g} s"  # done
         llrs = fb_llrs(u, lay, coded_bits, smooth_s, extra=llrs)  # again, with the soft decisions as references
+        bits = decode(llrs)  # try that
+        if bits is not None:  # read
+            return bits, f"{smooth_s:g} s, second pass"  # done
+    return None, ""  # not read
+
+
+@lru_cache(maxsize=None)  # worked out once
+def codes():  # the multicode patterns
+    """Return (patterns, labels): K orthogonal spreading patterns of unit gains (K by K; pattern m turns subcarrier k by m*k/K of a turn, which shifts the symbol's pulse in time and leaves its peaks as they were) and the MC_BITS bits each pattern stands for (K by MC_BITS)."""
+    patterns = np.exp(2j * np.pi * np.outer(np.arange(K), np.arange(K)) / K)  # Fourier patterns: orthogonal, every gain of size 1
+    labels = (np.arange(K)[:, None] >> np.arange(MC_BITS)[::-1]) & 1  # the pattern's number in binary, highest bit first
+    return patterns, labels  # both
+
+
+@lru_cache(maxsize=None)  # worked out once
+def mc_gains():  # the multicode frames' fixed phases
+    """Return the K base gains of the multicode frames: Newman's quadratic phases (a search like the one in gains() did not better them here)."""
+    return np.exp(1j * np.pi * np.arange(K) ** 2 / K)  # Newman phases
+
+
+@lru_cache(maxsize=None)  # worked out once
+def mc_pulses():  # what each pattern is sent as
+    """Return every pattern's composite pulse (K by TAPS)."""
+    return np.array([composite(mc_gains() * pattern) for pattern in codes()[0]])  # the base gains turned by each pattern
+
+
+@lru_cache(maxsize=None)  # one plan per frame shape and layout
+def mc_plan(samples, coded_bits, pilot_every):  # where everything goes in a multicode frame
+    """Return the layout of a multicode frame no longer than `samples` carrying `coded_bits` coded bits, with one symbol in `pilot_every` known after the preamble.
+
+    A dict: nsym (symbols), pilot (True where a symbol is known), known (the
+    known symbols' pattern numbers), data_pos (the data symbols), bit_of
+    (for each data symbol, the MC_BITS coded bits it carries), mask (which of
+    them are sent turned over), repeats (how often a coded bit goes).
+    """
+    rng = np.random.default_rng(2022 + coded_bits + 100000 * pilot_every)  # repeatable
+    nsym = (samples - TAPS) // SPS  # symbols that fit
+    pilot = np.zeros(nsym, dtype=bool)  # known symbols
+    pilot[:PREAMBLE] = True  # the first second
+    pilot[PREAMBLE::pilot_every] = True  # then one in pilot_every
+    data_pos = np.flatnonzero(~pilot)  # the rest carry data
+    places = len(data_pos) * MC_BITS  # bit places in them
+    bit_of = (rng.permutation(places) % coded_bits).reshape(len(data_pos), MC_BITS)  # each repeat of a coded bit lands somewhere else in the frame (time diversity)
+    return {"nsym": nsym, "pilot": pilot, "known": rng.integers(0, K, nsym), "data_pos": data_pos, "bit_of": bit_of,  # (continued)
+            "mask": rng.integers(0, 2, (len(data_pos), MC_BITS)), "repeats": places / coded_bits}  # the layout
+
+
+def mc_build(coded, samples, power, pilot_every):  # the multicode transmitter
+    """Return (audio, peak-to-average power in dB) of a multicode frame carrying the coded bits `coded`: `samples` long, average power `power` over that length."""
+    lay = mc_plan(samples, len(coded), pilot_every)  # where everything goes
+    number = lay["known"].copy()  # each symbol's pattern: the known ones as planned
+    sent = np.asarray(coded).astype(np.int64)[lay["bit_of"]] ^ lay["mask"]  # each data symbol's bits, scrambled
+    number[lay["data_pos"]] = sent @ (1 << np.arange(MC_BITS)[::-1])  # make its pattern number, highest bit first
+    pulses = mc_pulses()  # each pattern's pulse
+    periods = np.zeros((lay["nsym"] + SPAN, SPS), dtype=complex)  # the signal, one row per symbol period
+    for part in range(SPAN):  # a pulse is SPAN periods long
+        periods[part:part + lay["nsym"]] += pulses[number, part * SPS:(part + 1) * SPS]  # its part-th stretch lands that many periods after its start
+    c = periods.ravel()  # every symbol as its pattern's pulse
+    x = np.zeros(samples)  # the frame
+    x[:len(c)] = c.real  # the audio is the real part
+    return x * np.sqrt(power / np.mean(x * x)), envelope_papr_db(c[TAPS:-TAPS])  # at the wanted power, and its peak-to-average figure
+
+
+def mc_llrs(u, lay, coded_bits, smooth_s, extra=None):  # soft coded bits of a multicode frame
+    """Return the soft value of each coded bit (positive = probably 0).
+
+    As fb_llrs: each subcarrier's channel is estimated from the known symbols
+    (and, when `extra` gives soft values of the coded bits from an earlier
+    pass, from the data symbols too, each taken as its likely pattern). Then
+    every data symbol is compared with all K patterns as that channel would
+    have delivered them, each subcarrier weighted by channel over noise, and
+    the patterns' likelihoods are turned into soft bits.
+    """
+    patterns, labels = codes()  # the patterns and the bits they stand for
+    signs = 1.0 - 2.0 * labels  # +1 where a pattern's bit is 0, -1 where it is 1
+    turned = 1.0 - 2.0 * lay["mask"]  # -1 where a bit was sent turned over
+    ref = np.where(lay["pilot"][:, None], patterns[lay["known"]], 0.0)  # what was sent on each subcarrier, where known
+    weight = np.tile(lay["pilot"].astype(float)[:, None], (1, K))  # how far each symbol is trusted as a reference
+    if extra is not None:  # an earlier pass's soft decisions
+        logp = (extra[lay["bit_of"]] * turned) @ signs.T / 2.0  # each pattern's log-probability at each data symbol, from its bits' soft values
+        likely = np.exp(logp - logsumexp(logp, axis=1, keepdims=True)) @ patterns  # the expected gain on each subcarrier
+        ref[lay["data_pos"]] = likely  # used as the reference
+        weight[lay["data_pos"]] = np.abs(likely)  # trusted as far as the decision is sure
+    size = max(3, int(smooth_s * RS) | 1)  # the smoothing window, an odd number of symbols
+    kernel = np.hanning(size + 2)[1:-1]  # its shape
+    if extra is not None:  # data symbols are references now
+        kernel[size // 2] = 0.0  # so a symbol must not help estimate its own channel
+    h = _smooth(u * np.conj(ref), kernel) / np.maximum(_smooth(weight, kernel), 1e-9)  # each subcarrier's channel at each symbol
+    error = np.where(lay["pilot"][:, None], np.abs(u * np.conj(patterns[lay["known"]]) - h) ** 2, 0.0)  # what is left of each known symbol after the channel
+    box = np.ones(int(NOISE_S * RS) | 1)  # the noise window
+    noise = _smooth(error, box) / np.maximum(_smooth(np.tile(lay["pilot"].astype(float)[:, None], (1, K)), box), 1e-9)  # each subcarrier's noise over the last two seconds
+    noise = np.maximum(noise, 1e-3 * np.median(noise))  # never trusted as noiseless
+    fit = 2.0 * ((np.conj(h) * u / noise)[lay["data_pos"]] @ np.conj(patterns).T).real  # each pattern's log-likelihood at each data symbol
+    places = lay["bit_of"].ravel()  # the coded bit at every bit place of the frame
+    soft = np.zeros((len(lay["data_pos"]), MC_BITS))  # what each symbol says of each of its bits (as sent), nothing yet
+    for _ in range(MC_ROUNDS):  # a pattern is read better once the symbol's other bits are roughly known, and every coded bit is sent many times: so go round
+        total = np.bincount(places, weights=(soft * turned).ravel(), minlength=coded_bits)  # every repeat of a coded bit added
+        prior = (total[lay["bit_of"]] - soft * turned) * turned  # what the other repeats say of each bit of each symbol (as sent)
+        post = fit + prior @ signs.T / 2.0  # each pattern's log-likelihood with that taken in
+        for bit in range(MC_BITS):  # each bit of a symbol
+            zero = labels[:, bit] == 0  # the patterns in which it is 0
+            soft[:, bit] = logsumexp(post[:, zero], axis=1) - logsumexp(post[:, ~zero], axis=1) - prior[:, bit]  # those patterns against the others, less what was already known of this bit
+    return np.bincount(places, weights=(soft * turned).ravel(), minlength=coded_bits)  # unscrambled, every repeat of a coded bit added
+
+
+def mc_receive(y, start, samples, coded_bits, decode, pilot_every):  # the multicode receiver
+    """Return (bits or None, which try read it) for a multicode frame starting at sample `start` of `y`; tries as fb_receive does."""
+    lay = mc_plan(samples, coded_bits, pilot_every)  # where everything is
+    u = fb_soft(y, start, lay, mc_gains())  # the filter bank's output
+    for smooth_s in SMOOTH_S:  # each smoothing time
+        llrs = mc_llrs(u, lay, coded_bits, smooth_s)  # from the known symbols alone
+        bits = decode(llrs)  # try it
+        if bits is not None:  # read
+            return bits, f"{smooth_s:g} s"  # done
+        llrs = mc_llrs(u, lay, coded_bits, smooth_s, extra=llrs)  # again, with the soft decisions as references
         bits = decode(llrs)  # try that
         if bits is not None:  # read
             return bits, f"{smooth_s:g} s, second pass"  # done
@@ -311,13 +443,46 @@ def channel(x, snr, cond, kind, band, rng, offset_hz=0.0):  # one pass through a
     return add_noise(y, snr, power, rng)  # white noise
 
 
-def one(job):  # one trial: a Kestrel frame and an FBMC-SS frame through the same scenario
+@lru_cache(maxsize=None)  # worked out once per class
+def frame_shape(cls):  # what every FBMC-SS frame is made to match
+    """Return (samples, average power) of the Kestrel frame of class `cls`."""
+    tx = build_frame(TEXT, 0) if cls == "short" else longbeacon.build_long_beacon(CALL, GRID)  # Kestrel's frame
+    return len(tx), float(np.mean(tx * tx))  # its airtime and power
+
+
+def one_multicode(row, index, cls, snr, seed):  # the multicode part of a trial
+    """Add the multicode frames' outcomes to `row` and return it: one frame per layout through the scenario, each with random numbers of its own, so that the outcome does not depend on what else was run."""
+    _name, band, cond, kind = SCENARIOS[index]  # the scenario
+    samples, power = frame_shape(cls)  # the Kestrel frame's airtime and power
+    for pilot_every in MC_PILOTS:  # each layout
+        rng = np.random.default_rng([seed, pilot_every])  # its own random numbers
+        if cls == "short":  # as an L0 message frame
+            data = rng.integers(0, 2, SHORT_BITS - 16).astype(np.uint8)  # the same amount of data
+            data = np.concatenate([data, crc16(data)])  # with its check value
+            coded, decode = ldpc.encode(data), decode_short  # the same code
+        else:  # as a long frame
+            data = longbeacon.pack(CALL, GRID)  # the same fields
+            data = np.concatenate([data, crc16(data)])  # with their check value
+            coded, decode = conv_encode(data), decode_long  # the same code
+        mc, papr = mc_build(coded, samples, power, pilot_every)  # the multicode frame: same airtime, same average power
+        y = channel(mc, snr, cond, kind, band, rng)  # through the scenario
+        bits, _how = mc_receive(y, LEAD, samples, len(coded), decode, pilot_every)  # read with its start and frequency given
+        row[f"mc{pilot_every}"] = bool(bits is not None and np.array_equal(bits, data))  # delivered?
+        row[f"mc{pilot_every}_wrong"] = bool(bits is not None and not np.array_equal(bits, data))  # passed its checks with wrong bits?
+        row["mc_papr"] = round(papr, 2)  # the frame's peak-to-average power
+    return row  # the trial
+
+
+def one(job):  # one trial: a Kestrel frame and the FBMC-SS frames through the same scenario
     """Return a dict of outcomes for one trial."""
-    index, cls, snr, seed, folders = job  # what to try
+    index, cls, snr, seed, folders, what = job  # what to try ("all", or "multicode" for the multicode frames alone)
     _POOL_FOLDERS.update(folders)  # the pools' folders (each worker is told)
     name, band, cond, kind = SCENARIOS[index]  # the scenario
     rng = np.random.default_rng(seed)  # random numbers
     row = {"scenario": name, "band": band, "class": cls, "snr": snr, "seed": seed, "kes": False, "kes_known": "", "fb": False, "fb_how": "", "fb_wrong": False}  # the outcome so far
+    if what == "multicode":  # the Kestrel and two-level frames are not wanted
+        row.update({"kes": "", "fb": "", "fb_wrong": ""})  # so they have no outcome
+        return one_multicode(row, index, cls, snr, seed)  # the multicode frames alone
     offset = float(rng.uniform(-OFFSET_HZ, OFFSET_HZ))  # the Kestrel frame's frequency error
     if cls == "short":  # an L0 message frame
         tx = build_frame(TEXT, 0)  # Kestrel's frame
@@ -343,7 +508,7 @@ def one(job):  # one trial: a Kestrel frame and an FBMC-SS frame through the sam
     row["fb"] = bool(bits is not None and np.array_equal(bits, data))  # delivered?
     row["fb_wrong"] = bool(bits is not None and not np.array_equal(bits, data))  # passed its checks with wrong bits?
     row["fb_how"], row["papr"] = how, round(papr, 2)  # which try, and the frame's peak-to-average power
-    return row  # the trial
+    return one_multicode(row, index, cls, snr, seed)  # and the multicode frames
 
 
 def reach(points, need=0.9):  # the weakest SNR that still works
@@ -365,6 +530,7 @@ def main():  # the command line
     ap.add_argument("--pool40", default="", help="noise pool folder for the 40 m scenarios")  # real 40 m noise
     ap.add_argument("--pool20", default="", help="noise pool folder for the 20 m scenarios")  # real 20 m noise
     ap.add_argument("--only", default="", help="run only scenarios whose name contains this text")  # a subset
+    ap.add_argument("--multicode-only", action="store_true", help="run the multicode frames alone (the Kestrel and two-level columns stay empty)")  # the later addition by itself
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2), help="processes")  # how many cores
     ap.add_argument("--out", default=os.path.join(ROOT, "results", "fbmc_study.csv"), help="the results table")  # where to write
     args = ap.parse_args()  # read them
@@ -377,36 +543,43 @@ def main():  # the command line
             continue  # skipped
         for cls in ("short", "long"):  # each class of frame
             for snr in (SNRS_INTERFERENCE if kind else SNRS)[cls]:  # each SNR
-                jobs += [(index, cls, snr, 44000000 + 100000 * index + 1000 * (snr + 40) + 500 * (cls == "long") + i, folders) for i in range(args.trials)]  # its trials
+                jobs += [(index, cls, snr, 44000000 + 100000 * index + 1000 * (snr + 40) + 500 * (cls == "long") + i, folders, "multicode" if args.multicode_only else "all") for i in range(args.trials)]  # its trials
     t0 = time.time()  # timing
     with Pool(args.workers, maxtasksperchild=200) as pool:  # several cores (workers renewed now and then, to keep memory down)
         rows = pool.map(one, jobs, chunksize=1)  # run
     print(f"{len(jobs)} trials in {time.time() - t0:.0f} s")  # timing
-    papr = float(np.median([r["papr"] for r in rows]))  # the FBMC-SS frames' peak-to-average power
+    peaks = {key: [r[key] for r in rows if key in r] for key in ("papr", "mc_papr")}  # the frames' peak-to-average figures: two-level, multicode
+    papr, mc_papr = (float(np.median(v)) if v else float("nan") for v in (peaks["papr"], peaks["mc_papr"]))  # the middle one of each
+    waves = (("kes", "Kestrel", 0.0), ("fb", "FBMC-SS", papr)) + tuple((f"mc{p}", f"multicode 1 in {p}", mc_papr) for p in MC_PILOTS)  # each waveform: its key, its name, its peak-to-average power
     os.makedirs(os.path.dirname(args.out), exist_ok=True)  # the results folder
     table = []  # one line per scenario, class and SNR
+    say = lambda v: "none" if v is None else f"{v:+d} dB"  # noqa: E731 - a reach in words
     for index, (name, band, _cond, _kind) in enumerate(SCENARIOS):  # each scenario
         for cls in ("short", "long"):  # each class
             mine = [r for r in rows if r["scenario"] == name and r["class"] == cls]  # its trials
             if not mine:  # not run
                 continue  # skipped
-            share = {"kes": {}, "kes_known": {}, "fb": {}}  # share delivered at each SNR
+            share = {key: {} for key in ("kes", "kes_known") + tuple(w[0] for w in waves[1:])}  # share delivered at each SNR
             for snr in sorted({r["snr"] for r in mine}):  # each SNR
                 here = [r for r in mine if r["snr"] == snr]  # its trials
                 for key in share:  # each receiver
-                    values = [r[key] for r in here if r[key] != ""]  # its outcomes
-                    share[key][snr] = float(np.mean(values)) if values else float("nan")  # the share delivered
-                table.append({"scenario": name, "band": band, "class": cls, "snr_db": snr, "trials": len(here), "kestrel": round(100 * share["kes"][snr]),  # (continued)
-                              "kestrel_start_given": "" if cls == "long" else round(100 * share["kes_known"][snr]), "fbmc_ss": round(100 * share["fb"][snr]), "fbmc_ss_wrong": sum(r["fb_wrong"] for r in here)})  # the line
-            line = "  ".join(f"{snr:+d}: {round(100 * share['kes'][snr]):3d} / {round(100 * share['fb'][snr]):3d}" for snr in sorted(share["kes"]))  # Kestrel / FBMC-SS at each SNR
-            k_reach, f_reach = reach(share["kes"]), reach(share["fb"])  # nine in ten
-            say = lambda v: "none" if v is None else f"{v:+d} dB"  # noqa: E731 - a reach in words
-            print(f"{name} [{cls}]\n    delivered in 100, Kestrel / FBMC-SS:  {line}\n    nine in ten from: Kestrel {say(k_reach)}, FBMC-SS {say(f_reach)} (equal average power); FBMC-SS at equal peak power {say(None if f_reach is None else int(round(f_reach + papr)))}")  # the scenario
+                    values = [r[key] for r in here if r.get(key, "") != ""]  # its outcomes
+                    share[key][snr] = float(np.mean(values)) if values else None  # the share delivered (None: not run)
+                pct = lambda key: "" if share[key][snr] is None else round(100 * share[key][snr])  # noqa: E731, B023 - a share as frames in 100
+                wrong = lambda key: "" if share[key][snr] is None else sum(bool(r[f"{key}_wrong"]) for r in here)  # noqa: E731, B023 - wrong frames passed
+                table.append({"scenario": name, "band": band, "class": cls, "snr_db": snr, "trials": len(here), "kestrel": pct("kes"), "kestrel_start_given": pct("kes_known"),  # (continued)
+                              "fbmc_ss": pct("fb"), "fbmc_ss_wrong": wrong("fb"), "fbmc_ss_multicode": pct("mc9"), "fbmc_ss_multicode_wrong": wrong("mc9"),  # (continued)
+                              "fbmc_ss_multicode_dense": pct("mc4"), "fbmc_ss_multicode_dense_wrong": wrong("mc4")})  # the line
+            ran = [w for w in waves if any(v is not None for v in share[w[0]].values())]  # the waveforms that were run
+            line = "  ".join(f"{snr:+d}: " + " / ".join(f"{round(100 * share[key][snr]):3d}" for key, _, _ in ran) for snr in sorted(share[ran[0][0]]))  # frames in 100 at each SNR
+            ends = ", ".join(f"{label} {say(reach(share[key]))}" + ("" if key == "kes" or reach(share[key]) is None else f" ({say(int(round(reach(share[key]) + peak)))} at equal peak power)") for key, label, peak in ran)  # nine in ten
+            print(f"{name} [{cls}]\n    delivered in 100, {' / '.join(label for _, label, _ in ran)}:  {line}\n    nine in ten from: {ends}")  # the scenario
     with open(args.out, "w", newline="") as handle:  # the table
         writer = csv.DictWriter(handle, fieldnames=list(table[0]))  # by column
         writer.writeheader()  # names
         writer.writerows(table)  # lines
-    print(f"FBMC-SS frames' peak-to-average power: {papr:.1f} dB (a Kestrel frame: 0 dB); wrong frames passed by the FBMC-SS receiver: {sum(r['fb_wrong'] for r in rows)}")  # the peak figure and false decodes
+    print(f"peak-to-average power: FBMC-SS two-level {papr:.1f} dB, multicode {mc_papr:.1f} dB (a Kestrel frame: 0 dB)")  # the peak figures
+    print("wrong frames passed: " + ", ".join(f"{label} {sum(bool(r.get(f'{key}_wrong')) for r in rows)}" for key, label, _ in waves[1:]))  # false decodes
     print(f"table: {args.out}")  # where it is
     return 0  # done
 
