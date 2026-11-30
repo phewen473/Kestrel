@@ -32,8 +32,10 @@ FIRST START
    USB driver from the radio maker's website (for many Yaesu and Icom
    radios this is the Silicon Labs CP210x "Virtual COM Port" driver).
 2. Start Kestrel from the Start menu. The first time, it opens Settings.
-3. Station tab: your callsign and grid locator (and, if you like, your
-   name and a description of your rig, for the quick messages).
+3. Station tab: your callsign and grid locator, six characters if you
+   know them (such as EM93ub; four, such as EM93, also works, but then
+   distances to you are only rough), and, if you like, your name and a
+   description of your rig, for the quick messages.
 4. Radio tab: choose your radio type from the list (type part of the
    name to narrow it), its CAT serial port, speed and handshake as set in
    the radio's menu, and how the transmitter is keyed (CAT is usual).

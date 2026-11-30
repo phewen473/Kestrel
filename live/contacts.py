@@ -99,6 +99,22 @@ def distance_bearing(from_grid, to_grid):  # how far, and which way
     return miles, bearing  # both
 
 
+def approximate(from_grid, to_grid):  # is a distance between these two only rough?
+    """True when either locator has only four characters: its middle can be up to about 50 miles from the station,
+    so a distance worked out from it is approximate (since 0.45; a six-character locator is within about 3 miles)."""
+    return len((from_grid or "").strip()) < 6 or len((to_grid or "").strip()) < 6  # four characters (or none) at either end
+
+
+def distance_text(from_grid, to_grid, bearing=False):  # a distance as the panel shows it (since 0.45)
+    """Return the distance from one locator to another as text: "135 mi", or "≈70 mi (4-char grid)" when either has
+    only four characters, with ", bearing 12°" added when `bearing` is set; "" when either is not a locator."""
+    found = distance_bearing(from_grid, to_grid)  # how far and which way
+    if found is None:  # one is not a locator
+        return ""  # nothing to show
+    text = (f"\u2248{found[0]:,.0f} mi (4-char grid)" if approximate(from_grid, to_grid) else f"{found[0]:,.0f} mi")  # rough or firm
+    return text + (f", bearing {found[1]:.0f}\u00b0" if bearing else "")  # with the bearing when asked
+
+
 def clamp_limit(value):  # a history length the book accepts
     """Return `value` as a history length between HISTORY_MIN and HISTORY_MAX (HISTORY_DEFAULT if it is not a number)."""
     try:  # it may be text from a settings box

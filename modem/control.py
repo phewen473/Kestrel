@@ -13,6 +13,7 @@ from . import native  # the compiled library, when it is in use
 from .address import bits_to_call, call_to_bits  # callsign <-> 48 bits
 from .bits import bits_to_int, int_to_bits  # number <-> bits helpers
 from .params import RIG_BITS, WATT_BITS  # a beacon's rig type and watts (since 0.40)
+from .params import NO_SUBSQUARE, SUBSQUARES  # the grid locator's subsquare (since 0.45)
 from .params import (  # frame format numbers
     ACK_STATUS_BITS, CALL_BITS, CONTROL_BITS, FADE_BITS, FADE_STEPS_PER_UNIT, FRAME_TYPE_ACK, FRAME_TYPE_ANSWER,  # (continued)
     FRAME_TYPE_BEACON, FRAME_TYPE_IDENT, FRAME_TYPE_NOTICE, GRID_BITS, HASH_BITS, NO_GRID, NOTICE_SLOTS, LEVEL_BITS, LEVEL_MASK_BITS, LINK_ID_BITS, MSG_ID_BITS,  # (continued)
@@ -91,22 +92,41 @@ def unpack_report(bits):  # 26 bits -> channel report
     return ChannelReport(float(snr), fade, float(raw * OFFSET_STEP_HZ), want, age_s, noise_db)  # the six readings
 
 
-def grid_to_bits(grid):  # four-character grid locator -> 15 bits
-    """Return the 15 bits of a four-character Maidenhead locator such as EM92."""
-    grid = grid.strip().upper()  # locators are sent in capitals
-    if len(grid) != 4 or grid[0] not in FIELDS or grid[1] not in FIELDS or not grid[2:].isdigit():  # two letters A-R, then two digits
-        raise ValueError("a grid locator is two letters A to R followed by two digits")  # refuse anything else
-    value = ((FIELDS.index(grid[0]) * 18 + FIELDS.index(grid[1])) * 10 + int(grid[2])) * 10 + int(grid[3])  # one number, 0 to 32399
-    return int_to_bits(value, GRID_BITS)  # as 15 bits
+SUBFIELDS = "ABCDEFGHIJKLMNOPQRSTUVWX"  # the 24 letters used for the fifth and sixth characters of a grid locator (the subsquare, since 0.45)
 
 
-def bits_to_grid(bits):  # 15 bits -> grid locator
-    """Return the four-character locator spelled by 15 bits, or raise ValueError when they are not a locator."""
+def tidy_grid(grid):  # a locator as typed -> the usual written form, or ValueError
+    """Return a four- or six-character Maidenhead locator in its usual form (EM93, or EM93ub with the subsquare in
+    small letters), or raise ValueError when `grid` is not one. Any mix of capitals and small letters is accepted."""
+    text = (grid or "").strip().upper()  # compared in capitals
+    if len(text) not in (4, 6) or text[0] not in FIELDS or text[1] not in FIELDS or not text[2:4].isdigit():  # two letters A-R, then two digits
+        raise ValueError("a grid locator is two letters A to R and two digits, optionally followed by two letters A to X (EM93 or EM93ub)")  # refuse anything else
+    if len(text) == 6 and (text[4] not in SUBFIELDS or text[5] not in SUBFIELDS):  # the subsquare must be two letters A-X
+        raise ValueError("a grid locator's fifth and sixth characters are letters A to X (EM93ub)")  # refuse anything else
+    return text[:4] + text[4:].lower()  # the field and square in capitals, the subsquare in small letters, as locators are usually written
+
+
+def grid_to_bits(grid):  # four- or six-character grid locator -> 25 bits (since 0.45; four characters in 15 bits before)
+    """Return the 25 bits of a Maidenhead locator such as EM93 or EM93ub: the four-character square (0 to 32399)
+    times 577, plus the subsquare (0 to 575), or 576 when only four characters are given."""
+    text = tidy_grid(grid).upper()  # checked, in capitals
+    square = ((FIELDS.index(text[0]) * 18 + FIELDS.index(text[1])) * 10 + int(text[2])) * 10 + int(text[3])  # the square as one number, 0 to 32399
+    sub = SUBFIELDS.index(text[4]) * 24 + SUBFIELDS.index(text[5]) if len(text) == 6 else NO_SUBSQUARE  # the subsquare, 0 to 575, or "not known"
+    return int_to_bits(square * (SUBSQUARES + 1) + sub, GRID_BITS)  # as 25 bits
+
+
+def bits_to_grid(bits):  # 25 bits -> grid locator
+    """Return the locator spelled by 25 bits (six characters, or four when the sender gave only four), or raise
+    ValueError when they are not a locator."""
     value = bits_to_int(bits)  # the bits as one number
-    if value >= 18 * 18 * 100:  # larger than any locator
+    square, sub = divmod(value, SUBSQUARES + 1)  # the square, and the subsquare (or "not known")
+    if square >= 18 * 18 * 100:  # larger than any locator
         raise ValueError("not a valid grid locator")  # damaged, or never a locator
-    pair, digits = divmod(value, 100)  # the two letters, and the two digits
-    return FIELDS[pair // 18] + FIELDS[pair % 18] + f"{digits:02d}"  # back to text
+    pair, digits = divmod(square, 100)  # the two letters, and the two digits
+    text = FIELDS[pair // 18] + FIELDS[pair % 18] + f"{digits:02d}"  # the four-character square
+    if sub != NO_SUBSQUARE:  # a subsquare was sent
+        text += (SUBFIELDS[sub // 24] + SUBFIELDS[sub % 24]).lower()  # its two letters, small as usual
+    return text  # back to text
 
 
 def levels_to_bits(levels):  # which speed levels a station can use -> 8 bits
@@ -125,7 +145,7 @@ def bits_to_levels(bits):  # 8 bits -> tuple of speed levels
     return tuple(level for level in range(LEVEL_MASK_BITS) if mask & (1 << level))  # every level whose bit is set
 
 
-def pack_beacon(call, grid, levels, listening=True, mail_check=False, holds_mail=False, wide=False, rig=0, watts=0):  # beacon fields -> 101 bits
+def pack_beacon(call, grid, levels, listening=True, mail_check=False, holds_mail=False, wide=False, rig=0, watts=0):  # beacon fields -> 111 bits (101 before 0.45)
     """Return the body bits of a beacon: who is calling, where from, what it can do, what it wants, and (since 0.40) its rig type (Hamlib model number) and power in watts, 0 for either when not known."""
     rig, watts = beacon_rig(rig), beacon_watts(watts)  # held to what the fields carry
     done = native.pack_control(FRAME_TYPE_BEACON, origin=call, grid=grid, levels=levels, listening=listening, mail_check=mail_check, holds_mail=holds_mail, wide=wide, rig_model=rig, watts=watts)  # compiled, when the library is in use
@@ -153,21 +173,21 @@ def beacon_watts(watts):  # a power as a beacon carries it (since 0.40)
     return max(0, min((1 << WATT_BITS) - 1, number))  # held to what the field carries
 
 
-def answer_grid_bits(grid):  # the sender's locator in an answer -> 15 bits
+def answer_grid_bits(grid):  # the sender's locator in an answer -> 25 bits (15 before 0.45)
     """Return the 15 locator bits of an answer: the locator, or all ones when the sender has none set."""
     return grid_to_bits(grid) if (grid or "").strip() else int_to_bits(NO_GRID, GRID_BITS)  # a locator, or "none"
 
 
-def answer_bits_grid(bits):  # 15 bits of an answer -> the sender's locator
+def answer_bits_grid(bits):  # 25 bits of an answer -> the sender's locator (15 before 0.45)
     """Return the locator carried by an answer, "" when it says none, or raise ValueError when the bits are neither."""
     return "" if bits_to_int(bits) == NO_GRID else bits_to_grid(bits)  # none, or a locator (anything else is damage)
 
 
-def pack_answer(dest, origin, report, levels, mail_check=False, directed=False, grid=""):  # answer fields -> 147 bits (139 before 0.44)
+def pack_answer(dest, origin, report, levels, mail_check=False, directed=False, grid=""):  # answer fields -> 157 bits (147 before 0.45, 139 before 0.44)
     """Return the body bits of an answer frame: who is answering (or calling) whom, from where, how the other station was last received, what the sender can do.
 
     With `directed` the frame is a directed call (Section 6.11) rather than a reply to a beacon.
-    `grid` is the sender's four-character locator (since 0.33), or "" if it has none set.
+    `grid` is the sender's locator (since 0.33; four or six characters since 0.45), or "" if it has none set.
     """
     done = native.pack_control(FRAME_TYPE_ANSWER, dest=dest, origin=origin, grid=grid, report=report, levels=levels, mail_check=mail_check, directed=directed)  # compiled, when the library is in use
     if done is not None:  # it was

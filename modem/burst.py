@@ -45,7 +45,7 @@ from .params import FS, M_TONES  # sample rate, number of tones
 SPEC = LEVELS[0]  # bursts use L0's tones: 0.4 s each, 5 Hz apart
 BURST_TONES = 24  # tones in a burst (9.6 s at L0)
 SEARCH_HOP_S = 0.05  # the start is searched in steps of this many seconds
-SEARCH_HZ = 3.0  # and the frequency within this many hertz of where it should be (on the air every frame from a partner 69 miles away arrived within -0.7..+1.4 Hz)
+SEARCH_HZ = 3.0  # and the frequency within this many hertz of where it should be (on the air every frame from a partner about 135 miles away arrived within -0.7..+1.4 Hz)
 SEARCH_STEP_HZ = 0.5  # in steps of this many hertz
 PAD = 5  # each tone-length window is transformed with this much padding (0.5 Hz bins)
 SECOND_POINTS = 0.1  # points for a slot whose expected tone is the second strongest (so close calls between patterns are rare)

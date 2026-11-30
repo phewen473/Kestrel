@@ -53,10 +53,10 @@ const int kSizes[4] = {50, 100, 150, 200};  /* size classes in plain characters 
 const int kPreambleTones = 12;  /* PREAMBLE_TONES */
 const int kHeaderTones = 24;  /* both header copies (HEADER_SYMBOLS) */
 const int kFrameTones = 2 * kPreambleTones + kHeaderTones;  /* tones in every frame besides its body (frame.py FRAME_TONES, 48): the pattern and a header copy at each end, since signal version 0.43 (36 before, when the pattern was sent once) */
-const long kLongSamples = 714000;  /* a whole long beacon, in samples (51 tones of 14000; modem/longbeacon.py) */
+const long kLongSamples = 770000;  /* a whole long frame, in samples (55 tones of 14000 since signal 0.45, 51 before; modem/longbeacon.py) */
 const int kLongLevel = 7;  /* the long beacon's level number (LONG_LEVEL) */
 const int kTypeLink = 0, kTypeAddressed = 1, kTypeBeacon = 2, kTypeAnswer = 3, kTypeAck = 4, kTypeIdent = 5, kTypeNotice = 7;  /* frame types */
-const int kControlBits[8] = {0, 0, 101, 147, 56, 61, 0, 192};  /* control frame bodies (CONTROL_BITS; the answer grew by its sender's locator in 0.33, the beacon by the rig type and watts in 0.40, the answer and the acknowledgment by the report's age and noise reading in 0.44) */
+const int kControlBits[8] = {0, 0, 111, 157, 56, 61, 0, 192};  /* control frame bodies (CONTROL_BITS; the answer grew by its sender's locator in 0.33, the beacon by the rig type and watts in 0.40, the answer and the acknowledgment by the report's age and noise reading in 0.44, the beacon and the answer by the grid's subsquare (25 grid bits, 15 before) in 0.45) */
 const int kAddressBits[2] = {28, 120};  /* address blocks (ADDRESS_BITS) */
 const int kAckOk = 0, kAckResend = 1, kAckHaveIt = 2, kAckLink = 3;  /* acknowledgment verdicts (control.py) */
 const double kSnrFloor = -30.0;  /* SNR_FLOOR_DB */

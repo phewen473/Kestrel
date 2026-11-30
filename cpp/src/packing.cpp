@@ -38,7 +38,9 @@ const int kLevelBits = 3;  /* a level number (LEVEL_BITS) */
 const int kMaskBits = 8;  /* the list of levels (LEVEL_MASK_BITS) */
 const int kRigBits = 16;  /* a beacon's rig type, the Hamlib model number (RIG_BITS, since interface 17) */
 const int kWattBits = 10;  /* a beacon's power in whole watts (WATT_BITS, since interface 17) */
-const int kGridBits = 15;  /* a grid locator (GRID_BITS) */
+const int kGridBits = 25;  /* a grid locator (GRID_BITS): square times 577 plus subsquare (15 bits, four characters, before interface 21) */
+const int kSubsquares = 24 * 24;  /* subsquares in one grid square (SUBSQUARES, since interface 21) */
+const int kNoSubsquare = kSubsquares;  /* the subsquare value for a four-character locator (NO_SUBSQUARE, since interface 21) */
 const int kPartBits = 3;  /* a part number (PART_BITS) */
 const int kStatusBits = 2;  /* an acknowledgment's verdict (ACK_STATUS_BITS) */
 const int kSnrBits = 6;  /* report SNR (SNR_BITS) */
@@ -61,10 +63,11 @@ const int kLengthBits = 8;  /* the character count (LENGTH_BITS) */
 const size_t kMaxChars = 200;  /* longest message (MAX_CHARS) */
 const int kSizes[4] = {50, 100, 150, 200};  /* the four size classes, in plain characters (SIZE_CLASSES) */
 const int kAddressBits[2] = {kLinkBits + kLevelBits + kMsgBits, 2 * kCallBits + kMsgBits + kHopBits + kLifeBits};  /* address block of a link frame (28) and an addressed frame (120) (ADDRESS_BITS) */
-const int kControlBits[8] = {0, 0, kCallBits + kGridBits + kMaskBits + 4 + kRigBits + kWattBits, 2 * kCallBits + kGridBits + kReportBits + kMaskBits + 2,  /* beacon 101 (75 before interface 17), answer 147 (with its sender's locator since 0.33; 139 before interface 20) (CONTROL_BITS)... */
+const int kControlBits[8] = {0, 0, kCallBits + kGridBits + kMaskBits + 4 + kRigBits + kWattBits, 2 * kCallBits + kGridBits + kReportBits + kMaskBits + 2,  /* beacon 111 (101 before interface 21, 75 before 17), answer 157 (with its sender's locator since 0.33; 147 before interface 21, 139 before 20) (CONTROL_BITS)... */
                              kLinkBits + kMsgBits + kPartBits + kStatusBits + kReportBits, kCallBits + kLinkBits + 4, 0, kCallBits + 3 * kSlots * kHashBits};  /* ...ack 56 (48 before interface 20), ident 61, notice 192 (types 0, 1 and 6 have none) */
 const char kFields[] = "ABCDEFGHIJKLMNOPQR";  /* grid locator field letters (control.py FIELDS) */
-const unsigned long long kNoGrid = (1ULL << kGridBits) - 1;  /* an answer's "no locator set" (NO_GRID: all ones; real locators run 0 to 32399) */
+const char kSubfields[] = "ABCDEFGHIJKLMNOPQRSTUVWX";  /* grid locator subsquare letters (control.py SUBFIELDS, since interface 21) */
+const unsigned long long kNoGrid = (1ULL << kGridBits) - 1;  /* an answer's "no locator set" (NO_GRID: all ones; real locators stay below 18,694,800) */
 
 /* Python's str.strip() whitespace, for the ASCII range: tab to carriage return, the four separators 0x1c-0x1f, and space. */
 bool is_space(unsigned char c) {  /* one character */
@@ -291,10 +294,10 @@ void read_report(const uint8_t *b, KesFields *f) {  /* the six readings */
     f->noise_db = noise != kNoiseUnknown ? static_cast<double>(kNoiseFloor + noise * kNoiseStep) : std::nan("");  /* dB relative to S9, or not measured */
 }  /* end of read_report */
 
-/* control.py grid_to_bits: false unless two letters A to R and two digits. */
+/* control.py grid_to_bits: false unless two letters A to R and two digits, optionally then two letters A to X. */
 bool grid_bits(const char *grid, std::vector<uint8_t> &v) {  /* appended to v */
-    std::string g;  /* the tidied locator */
-    if (!strip_upper(grid, g) || g.size() != 4) {  /* not ASCII, or the wrong length */
+    std::string g;  /* the tidied locator, in capitals */
+    if (!strip_upper(grid, g) || (g.size() != 4 && g.size() != 6)) {  /* not ASCII, or the wrong length */
         return false;  /* refuse */
     }  /* end of the check */
     const char *a = g[0] != '\0' ? std::strchr(kFields, g[0]) : nullptr;  /* the first letter's place */
@@ -302,24 +305,41 @@ bool grid_bits(const char *grid, std::vector<uint8_t> &v) {  /* appended to v */
     if (a == nullptr || b == nullptr || g[2] < '0' || g[2] > '9' || g[3] < '0' || g[3] > '9') {  /* not a locator */
         return false;  /* refuse */
     }  /* end of the check */
-    long value = (((a - kFields) * 18 + (b - kFields)) * 10 + (g[2] - '0')) * 10 + (g[3] - '0');  /* one number, 0 to 32399 */
-    put(v, static_cast<unsigned long long>(value), kGridBits);  /* as 15 bits */
+    long square = (((a - kFields) * 18 + (b - kFields)) * 10 + (g[2] - '0')) * 10 + (g[3] - '0');  /* the square as one number, 0 to 32399 */
+    long sub = kNoSubsquare;  /* no subsquare unless six characters were given */
+    if (g.size() == 6) {  /* a subsquare too */
+        const char *c = g[4] != '\0' ? std::strchr(kSubfields, g[4]) : nullptr;  /* the fifth letter's place */
+        const char *d = g[5] != '\0' ? std::strchr(kSubfields, g[5]) : nullptr;  /* the sixth's */
+        if (c == nullptr || d == nullptr) {  /* not letters A to X */
+            return false;  /* refuse */
+        }  /* end of the check */
+        sub = (c - kSubfields) * 24 + (d - kSubfields);  /* the subsquare, 0 to 575 */
+    }  /* end of the subsquare */
+    put(v, static_cast<unsigned long long>(square) * (kSubsquares + 1) + static_cast<unsigned long long>(sub), kGridBits);  /* as 25 bits */
     return true;  /* done */
 }  /* end of grid_bits */
 
-/* control.py bits_to_grid: false when the 15 bits are not a locator. */
-bool bits_grid(const uint8_t *b, char *out) {  /* four characters and an end mark */
+/* control.py bits_to_grid: false when the 25 bits are not a locator. */
+bool bits_grid(const uint8_t *b, char *out) {  /* four or six characters and an end mark (out holds seven) */
     unsigned long long value = get(b, kGridBits);  /* one number */
-    if (value >= 18 * 18 * 100) {  /* larger than any locator */
+    unsigned long long square = value / (kSubsquares + 1);  /* the four-character square */
+    unsigned long long sub = value % (kSubsquares + 1);  /* the subsquare, or "not known" */
+    if (square >= 18 * 18 * 100) {  /* larger than any locator */
         return false;  /* refuse */
     }  /* end of the check */
-    unsigned long long pair = value / 100;  /* the two letters */
-    unsigned long long digits = value % 100;  /* and the two digits */
+    unsigned long long pair = square / 100;  /* the two letters */
+    unsigned long long digits = square % 100;  /* and the two digits */
     out[0] = kFields[pair / 18];  /* first letter */
     out[1] = kFields[pair % 18];  /* second */
     out[2] = static_cast<char>('0' + digits / 10);  /* first digit */
     out[3] = static_cast<char>('0' + digits % 10);  /* second */
-    out[4] = '\0';  /* end */
+    if (sub == static_cast<unsigned long long>(kNoSubsquare)) {  /* only four characters were sent */
+        out[4] = '\0';  /* end */
+        return true;  /* done */
+    }  /* end of the four-character case */
+    out[4] = static_cast<char>(kSubfields[sub / 24] - 'A' + 'a');  /* fifth letter, small as usual */
+    out[5] = static_cast<char>(kSubfields[sub % 24] - 'A' + 'a');  /* sixth letter, small as usual */
+    out[6] = '\0';  /* end */
     return true;  /* done */
 }  /* end of bits_grid */
 

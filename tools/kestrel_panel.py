@@ -46,7 +46,8 @@ from link.params import HOP_LIMIT, MAIL_LIFE_HOURS  # how far and how long mail 
 from modem import call_hash  # the short code a mail notice uses for a callsign  # noqa: E402
 from modem import native  # the compiled modem library, to say in About and --check whether it is in use  # noqa: E402
 from live import KIND, Listener, call_request, describe, near_line, plain_line, run_station, status_for  # the continuous receiver, a directed call to make when free, a one-line frame description, a near-miss line, the plain form of a log line, the live loop, the state shown by a log line  # noqa: E402
-from live.contacts import HISTORY_DEFAULT, HISTORY_MAX, HISTORY_MIN, MODE_NAMES, ContactBook, describe_field, distance_bearing  # the contact book: records, history rules, grid distances (since 0.31R3)  # noqa: E402
+from live.contacts import HISTORY_DEFAULT, HISTORY_MAX, HISTORY_MIN, MODE_NAMES, ContactBook, describe_field, distance_bearing, distance_text  # the contact book: records, history rules, grid distances (since 0.31R3; distance_text, marking rough distances, since 0.45)  # noqa: E402
+from modem.control import tidy_grid  # checks a grid locator of four or six characters and writes it the usual way (since 0.45)  # noqa: E402
 from live import spaceweather  # today's measured sunspot number and space-weather warnings (since 0.34R1)  # noqa: E402
 from live import propcheck, pskspot, skywatch  # the prediction check, PSK Reporter spotting, and the bands now from ionosondes and spots (since 0.35)  # noqa: E402
 from live import signalwatch  # recognizing the signals in the passband: type, frequency, how long (since 0.37)  # noqa: E402
@@ -2510,8 +2511,9 @@ class Panel:  # the control panel window
             if call in self.contacts and band and self.contacts[call].get("band") != band:  # a saved contact heard on another band
                 self.contacts.put(call, band=band)  # remember the band (and keep it in the file)
             known = (self.contacts.get(call, {}).get("grid", "") or "").strip()  # the locator saved for a contact, if any
-            if call in self.contacts and grid and known[:4].upper() != grid[:4].upper():  # a saved contact sent a locator that is new or different (the propagation window works from it)
-                self.contacts.put(call, grid=grid)  # keep the locator it sent (a finer six-character one typed by hand stays while the square agrees)
+            sent_finer = len(grid or "") == 6 and grid.upper() != known.upper()  # it sent six characters that differ from those saved (since 0.45)
+            if call in self.contacts and grid and (sent_finer or known[:4].upper() != grid[:4].upper()):  # a saved contact sent a locator that is new or different (the propagation window works from it)
+                self.contacts.put(call, grid=grid)  # keep the locator it sent (a six-character one typed by hand stays while the station sends only four characters of the same square)
                 self.say(f"{call}'s grid locator is {grid}" + (f" (was {known})" if known else "") + "; saved in its contact record")  # tell the operator
             if band and any(self.to_send.set(row, "to") == call for row in self.to_send.get_children()):  # a station there are messages for
                 self.refresh_send_bands()  # show the band it was just heard on
@@ -2623,8 +2625,8 @@ class Panel:  # the control panel window
         if station is not None:  # a contact with the short frames
             partner = station.partner  # who
             grid = (self.contacts.get(partner) or {}).get("grid") or (self.stations.set(self.heard_rows[partner], "grid") if partner in self.heard_rows and self.stations.exists(self.heard_rows[partner]) else "")  # its grid, from the contact record or the stations heard
-            far = distance_bearing(self.settings["grid"], grid) if grid else None  # how far
-            values["partner"] = f"{partner}  {grid}" + (f"  {far[0]:,.0f} mi" if far else "")  # who, where, how far
+            far = distance_text(self.settings["grid"], grid) if grid else ""  # how far ("\u2248" and "(4-char grid)" when only roughly known, since 0.45)
+            values["partner"] = f"{partner}  {grid}" + (f"  {far}" if far else "")  # who, where, how far
             values["you_hear"] = heard.replace("partner heard at ", "") if heard else "-"  # how this station hears the partner
             report = getattr(self, "their_report", None)  # the partner's latest report of this station, if any (since 0.42)
             if report is not None and report[1] == partner and time.time() - report[0] < 600:  # from this partner, within ten minutes
@@ -4035,11 +4037,11 @@ class Panel:  # the control panel window
         top = self.window("station detail", f"Kestrel - {call}")  # the window
         head = ttk.Frame(top, padding=(10, 10, 10, 4))  # the facts
         head.pack(fill="x")  # at the top
-        apart = distance_bearing(self.settings["grid"], values["grid"]) if values["grid"] else None  # how far, which way
+        apart = distance_text(self.settings["grid"], values["grid"], bearing=True) if values["grid"] else ""  # how far, which way (marked when only roughly known, since 0.45)
         heard = [r for r in self.heardlog.snapshot() if r.get("call") == call]  # its receptions in the last 48 hours
         facts = [("Callsign", call + ("   (saved contact)" if values["saved"] else "")),  # who
                  ("Name, location", ", ".join(part for part in (record.get("name", ""), record.get("location", "")) if part) or "—"),  # from its record
-                 ("Grid", values["grid"] + (f"   {apart[0]:.0f} mi, bearing {apart[1]:.0f}°" if apart else "")),  # where
+                 ("Grid", values["grid"] + (f"   {apart}" if apart else "")),  # where
                  ("Rig", "  \u00b7  ".join(part for part in (record.get("radio", ""), f"{record['power_w']} W" if record.get("power_w") else "", record.get("antenna", "")) if part) or "—"),  # what it runs
                  ("Last heard", "  \u00b7  ".join(part for part in (values["time"], values["band"], values["snr"], values["text"]) if part)),  # how it was last heard
                  ("Last 48 hours", f"heard {len(heard)} time{'s' if len(heard) != 1 else ''}" + (f", best {max(r.get('snr', -99) for r in heard):+.0f} dB" if heard else ""))]  # the longer record
@@ -4138,8 +4140,8 @@ class Panel:  # the control panel window
         away.grid(row=4, column=1, sticky="w", pady=3)  # place it
 
         def show_distance(event=None):  # the distance and bearing, as the grid is typed
-            found = distance_bearing(self.settings["grid"], grid_box.get())  # from this station's grid
-            away.configure(text=f"{found[0]:.0f} mi, bearing {found[1]:.0f}°" if found else "(needs both grid locators)")  # or why not
+            found = distance_text(self.settings["grid"], grid_box.get(), bearing=True)  # from this station's grid (marked when only roughly known, since 0.45)
+            away.configure(text=found or "(needs both grid locators)")  # or why not
 
         grid_box.bind("<KeyRelease>", show_distance)  # follow the typing
         show_distance()  # and show it now
@@ -4427,7 +4429,7 @@ class Panel:  # the control panel window
 
         station = page("Station")  # who and where
         field(station, 0, "call", "Callsign", width=14)  # callsign
-        field(station, 1, "grid", "Grid locator", width=10)  # grid locator
+        field(station, 1, "grid", "Grid locator (6 characters, such as EM93ub)", width=10)  # grid locator: six characters give distances within about 3 miles (four still accepted; since 0.45)
         field(station, 2, "name", "Your name (for quick messages)", width=20)  # the operator's name
         field(station, 3, "location", "Location (city, state; for quick messages)", width=30)  # where the station is, in words (since 0.39R2)
         field(station, 4, "rig_text", "Rig description (for quick messages and the log)", width=30)  # the radio, as the operator wants it described
@@ -4682,7 +4684,16 @@ class Panel:  # the control panel window
                 book.select(3)  # show the tab
                 return  # leave the window open
             new["beacon_every_min"], new["beacon_autostop_min"], new["max_power_w"] = every, stop_after, f"{full:g}"  # stored as numbers
-            new["call"], new["grid"] = new["call"].upper(), new["grid"][:2].upper() + new["grid"][2:4] + new["grid"][4:].lower()  # callsign in capitals; locator written the usual way
+            new["call"] = new["call"].upper()  # callsign in capitals
+            if new["grid"].strip():  # a locator was given
+                try:  # it must be one: every beacon and answer sends it (six characters since 0.45)
+                    new["grid"] = tidy_grid(new["grid"])  # written the usual way (EM93 or EM93ub)
+                except ValueError as problem:  # not a locator
+                    messagebox.showerror("Kestrel", f"'{new['grid'].strip()}' is not a grid locator: {problem}.\n\nUse six characters if you can (such as EM93ub): distances to other stations are then within about 3 miles instead of up to 50.", parent=dialog)  # say so
+                    book.select(0)  # show the Station tab
+                    return  # leave the window open
+            else:  # none
+                new["grid"] = ""  # kept empty
             if new["call"] and not CALL_PATTERN.match(new["call"]):  # it does not look like a callsign
                 messagebox.showerror("Kestrel", f"'{new['call']}' does not look like an amateur callsign. Check it and try again.", parent=dialog)  # say so
                 book.select(0)  # show the Station tab

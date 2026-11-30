@@ -22,13 +22,13 @@ from modem.address import clean_call  # callsigns tidied the way they are sent
 from modem.longnote import ALL_CODE, CHARSET, MOST_CHARS, build_callup, build_note, build_receipt, code_for, note_fields  # the frames (the long call-up since 0.41)
 from modem.params import LONG_LEVEL  # the long frame's level number
 
-RECEIPT_WAIT_S = 150.0  # after a note's last frame, wait this long for the receipt (the receiver finishes reading, checks the frequency is clear, and sends a minute-long receipt)
+RECEIPT_WAIT_S = 155.0  # after a note's last frame, wait this long for the receipt (the receiver finishes reading, checks the frequency is clear, and sends a 64-second receipt; 150 s before 0.45 lengthened every long frame by 4.7 s)
 MOST_TRIES = 3  # a note to a station is sent at most this many times without a receipt
 KEEP_S = 2400.0  # parts of a note heard are kept this long while the rest is awaited (40 minutes: a nine-frame note and two resends, each with its receipt wait; 20 minutes before 0.39)
 SEEN_S = 3600.0  # a note shown is not shown again for this long (a resend after a lost receipt); its receipt is still sent
 RECEIPT_GAP_S = 90.0  # at most one receipt to a station in this long (the same note heard twice in quick succession)
 LONG_CALL_TRIES = 2  # a long call-up is sent at most this many times without an answer (since 0.41)
-ANSWER_WAIT_S = 150.0  # after a long call, wait this long for the answer (as for a receipt: the called station reads the call, then sends a minute-long answer) (since 0.41)
+ANSWER_WAIT_S = 155.0  # after a long call, wait this long for the answer (as for a receipt: the called station reads the call, then sends a 64-second answer) (since 0.41; 150 s before 0.45)
 LONG_HEARD_S = 3600.0  # a station heard in a long frame within this long is worth a long call when short calls go unanswered (since 0.41)
 LONG_CONTACT_S = 1800.0  # a long contact lasts this long after its last long frame from the partner (since 0.41)
 

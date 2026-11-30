@@ -184,6 +184,6 @@ def test_status_shows_try_frame_and_countdown():  # what the operator sees, step
     assert notes.status()[0][2] == "SENDING try 1/3, frame 2/3"  # shown as such
     notes.sent(what, 180.0)  # all three sent
     words = notes.status()[0][2]  # now waiting for the receipt
-    assert words.startswith("receipt due 2:") and words.endswith("(try 1/3, then try 2/3)")  # a countdown from two and a half minutes, and what comes next
-    notes.tick(180.0 + 151.0)  # no receipt in time
+    assert words.startswith("receipt due 2:") and words.endswith("(try 1/3, then try 2/3)")  # a countdown from two and a half minutes (2:35 since 0.45), and what comes next
+    notes.tick(180.0 + 156.0)  # no receipt in time (the wait is 155 s since 0.45 lengthened the long frame; 150 s before)
     assert notes.status()[0][2] == "no receipt; try 2/3 next"  # the next try is due

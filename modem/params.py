@@ -3,8 +3,8 @@
 They match the specification (sections 4 and 5).
 """
 
-SPEC_VERSION = "0.44R3"  # the version of docs/spec/kestrel-spec.md that this program follows (a test checks the two agree)
-SIGNAL_VERSION = "0.44"  # the specification version in which the on-air behavior last changed (0.44: the channel report carried by answers and acknowledgment frames also says how old its measurement is and the reporting station's own noise (its S-meter reading), so the answer is 147 bits and the acknowledgment 56; 0.43: the signature pattern is sent again before the second header copy, whose check value is marked, so a frame can be found from either end; 0.41: the long call-up, a long-note frame of kind 3 with a call, an answer or "not available"; 0.40: the beacon carries the rig type (Hamlib model number) and transmit power; 0.39: long notes of up to 64 characters, eight text frames of eight 6-bit characters; 0.38: the long frame's tones five bins apart (4.29 Hz, 137 Hz in all), and power steps before a beacon, announced by the header's spare bit; 0.34: long notes, sent in long-beacon frames with the spare bit set; 0.33: the answer frame carries the sender's grid locator; 0.32: Gray-coded tones, glides between tones at L3 and L4, faded ends; 0.30: the mail notice frame, mail carried and delivered for other stations; 0.23: call-up at L2 first, reply slots sized to the level, directed-call flag; 0.24: a calling station takes a call back as the answer; 0.25: availability; 0.26: the second header copy moved to the end of the frame; 0.27: the long beacon): stations with the same signal version can hear each other
+SPEC_VERSION = "0.45"  # the version of docs/spec/kestrel-spec.md that this program follows (a test checks the two agree)
+SIGNAL_VERSION = "0.45"  # the specification version in which the on-air behavior last changed (0.45: grid locators of six characters (25 bits, 15 before) in beacons, answers and long beacons, so every long frame is 76 field bits and 64.2 s; 0.44: the channel report carried by answers and acknowledgment frames also says how old its measurement is and the reporting station's own noise (its S-meter reading), so the answer is 147 bits and the acknowledgment 56; 0.43: the signature pattern is sent again before the second header copy, whose check value is marked, so a frame can be found from either end; 0.41: the long call-up, a long-note frame of kind 3 with a call, an answer or "not available"; 0.40: the beacon carries the rig type (Hamlib model number) and transmit power; 0.39: long notes of up to 64 characters, eight text frames of eight 6-bit characters; 0.38: the long frame's tones five bins apart (4.29 Hz, 137 Hz in all), and power steps before a beacon, announced by the header's spare bit; 0.34: long notes, sent in long-beacon frames with the spare bit set; 0.33: the answer frame carries the sender's grid locator; 0.32: Gray-coded tones, glides between tones at L3 and L4, faded ends; 0.30: the mail notice frame, mail carried and delivered for other stations; 0.23: call-up at L2 first, reply slots sized to the level, directed-call flag; 0.24: a calling station takes a call back as the answer; 0.25: availability; 0.26: the second header copy moved to the end of the frame; 0.27: the long beacon): stations with the same signal version can hear each other
 FS = 12000  # audio sample rate, in samples per second
 REF_BANDWIDTH_HZ = 2500.0  # bandwidth that all SNR figures are quoted in
 RAMP_S = 0.010  # every transmission fades in and out over this long, along a raised cosine (since 0.32), so it starts and stops without a click
@@ -64,8 +64,10 @@ FRAME_TYPE_IDENT = 5  # header value: a station identification
 FRAME_TYPE_NOTICE = 7  # header value: a mail notice, sent just before a beacon by a station that holds mail or has delivery receipts to report (since 0.30)
 HASH_BITS = 16  # bits of a short code standing for a callsign or a message ID in a mail notice
 NOTICE_SLOTS = 3  # entries of each list in a mail notice: stations mail is held for, delivery receipts, stations heard
-GRID_BITS = 15  # bits of a four-character grid locator
-NO_GRID = (1 << GRID_BITS) - 1  # the value an answer sends when its sender has no locator set (all ones; real locators run 0 to 32399)
+GRID_BITS = 25  # bits of a grid locator: the four-character square times 577 plus the subsquare (0 to 575, or 576 when only four characters are known), so up to 18,694,799 (15 bits, four characters only, until signal version 0.45)
+SUBSQUARES = 24 * 24  # the subsquares of one grid square: two letters A to X (since 0.45)
+NO_SUBSQUARE = SUBSQUARES  # the subsquare value sent when a station's locator has only four characters (since 0.45)
+NO_GRID = (1 << GRID_BITS) - 1  # the value an answer sends when its sender has no locator set (all ones; real locators stay below 18,694,800)
 LEVEL_MASK_BITS = 8  # one bit per speed level 0 to 7, listing the levels a station can use
 RIG_BITS = 16  # a beacon's rig type: the Hamlib model number, 0 when not known (since 0.40)
 WATT_BITS = 10  # a beacon's transmit power in whole watts, 0 when not known, at most 1023 (since 0.40)
@@ -86,8 +88,8 @@ NOISE_STEP_DB = 3  # the noise reading is sent in 3 dB steps, half an S-unit (si
 NOISE_UNKNOWN = (1 << NOISE_BITS) - 1  # the noise code meaning "not measured" (31; codes 0 to 30 run -60 to +30 dB relative to S9) (since 0.44)
 REPORT_BITS = SNR_BITS + FADE_BITS + OFFSET_BITS + LEVEL_BITS + AGE_BITS + NOISE_BITS  # a whole channel report: 26 bits (18 before 0.44, without the age and the noise reading)
 CONTROL_BITS = {  # body length of each control frame, before its check value
-    FRAME_TYPE_BEACON: CALL_BITS + GRID_BITS + LEVEL_MASK_BITS + 4 + RIG_BITS + WATT_BITS,  # callsign, locator, levels, four flags, rig type, watts: 101 bits (75 before 0.40)
-    FRAME_TYPE_ANSWER: 2 * CALL_BITS + GRID_BITS + REPORT_BITS + LEVEL_MASK_BITS + 2,  # two callsigns, the sender's locator (since 0.33), report, levels, two flags: 147 bits (139 before 0.44)
+    FRAME_TYPE_BEACON: CALL_BITS + GRID_BITS + LEVEL_MASK_BITS + 4 + RIG_BITS + WATT_BITS,  # callsign, locator, levels, four flags, rig type, watts: 111 bits (101 before 0.45, 75 before 0.40)
+    FRAME_TYPE_ANSWER: 2 * CALL_BITS + GRID_BITS + REPORT_BITS + LEVEL_MASK_BITS + 2,  # two callsigns, the sender's locator (since 0.33), report, levels, two flags: 157 bits (147 before 0.45, 139 before 0.44)
     FRAME_TYPE_ACK: LINK_ID_BITS + MSG_ID_BITS + PART_BITS + ACK_STATUS_BITS + REPORT_BITS,  # link, message, part, verdict, report: 56 bits (48 before 0.44)
     FRAME_TYPE_IDENT: CALL_BITS + LINK_ID_BITS + 4,  # callsign, link number, four flags: 61 bits
     FRAME_TYPE_NOTICE: CALL_BITS + 3 * NOTICE_SLOTS * HASH_BITS,  # callsign, then three lists of three short codes: held for, receipts, heard: 192 bits

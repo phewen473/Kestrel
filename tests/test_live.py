@@ -22,7 +22,7 @@ def test_listener_finds_each_frame_once_as_audio_arrives():  # the basic job
     rng = np.random.default_rng(1201)  # repeatable random source
     report = ChannelReport(-5.0, 0.0, 2.0, 3)  # an arbitrary channel report
     frames = [  # three different frames, at three levels, with gaps between
-        (4.0, build_beacon("Q1AAAA", "EM92", level=1)),  # a beacon
+        (3.46, build_beacon("Q1AAAA", "EM92", level=1)),  # a beacon (3.46 s in, not 4.0: since 0.45 it is four L1 tones, 0.54 s, longer, and this keeps the message where the 0.2-second feeding below hands it over whole)
         (2.5, build_frame("First message over a live stream.", 3, link=77, msg_id=5, want_level=4)),  # a message
         (1.0, build_ack(77, 5, 0, 0, report, level=4)),  # its acknowledgment, hard on its heels
     ]  # end of the list

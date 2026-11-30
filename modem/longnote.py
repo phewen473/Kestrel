@@ -1,10 +1,12 @@
 """Long notes (since signal version 0.34; 64 characters since 0.39): a short message sent in long-beacon frames, for reach.
 
 A long note uses the long beacon's frame exactly (longbeacon.py): the same
-twelve-tone pattern, 1.167-second tones, and a body of 66 field bits with a
-CRC-16, about a minute in all, heard down to about -26 dB. In a long beacon
+twelve-tone pattern, 1.167-second tones, and a body of 76 field bits with a
+CRC-16 (66 until signal version 0.45, when the long beacon's grid grew to six
+characters), 64.2 s in all, heard down to about -26 dB. In a long beacon
 the last field bit is a spare that is always 0; a long-note frame sets it
-to 1, and its other 65 bits are laid out as one of three kinds:
+to 1, puts its 65 bits first, and sends the ten bits between them as 0
+(spare since 0.45). The 65 bits are laid out as one of four kinds:
 
     note header  kind 0 (2) | origin callsign (48) | destination code (12) | text frames - 1 (3)
     note text    kind 1 (2) | origin code (12) | part 0-7 (3) | 8 characters of 6 bits (48)
@@ -49,7 +51,7 @@ assert len(CHARSET) == 1 << CHAR_BITS and len(set(CHARSET)) == len(CHARSET)  # e
 HEADER, TEXT, RECEIPT, CALLUP = 0, 1, 2, 3  # the four kinds (CALLUP since signal 0.41; before that 3 was not used)
 PHASE_BITS = 2  # bits of a long call-up's phase (since 0.41)
 PHASES = ("call", "answer", "away")  # a long call-up's phases in code order: a call, the called station's answer, its "operator not available" reply (since 0.41)
-FIELD_BITS = 65  # the field bits a note frame uses (the 66th, the long beacon's spare, is 1)
+FIELD_BITS = 65  # the field bits a note frame uses (then ten spare bits of 0 and, last, the long beacon's spare bit set to 1; the flag was the 66th bit before 0.45)
 ALL_CODE = 0  # the code that means every station
 
 
@@ -126,16 +128,26 @@ def note_fields(origin, dest, text):  # a whole note -> the field bits of each o
     return [pack_header(origin, dest, len(pieces))] + [pack_text(origin, part, piece) for part, piece in enumerate(pieces)]  # header first, then the text
 
 
+def framed(bits):  # a note frame's 65 bits -> the long frame's 76 field bits (since 0.45)
+    """Return the long frame's field bits for 65 note bits: the 65 bits, ten spare bits of 0, then the note flag (1)
+    as the last bit, where a long beacon's always-0 spare sits."""
+    from .longbeacon import FIELD_BITS as LONG_FIELD_BITS  # the long frame's field bits (imported here: longbeacon.py imports this module)
+    if len(bits) != FIELD_BITS:  # a note frame is always 65 bits
+        raise ValueError("a long-note frame carries 65 field bits")  # refuse nonsense
+    spare = np.zeros(LONG_FIELD_BITS - FIELD_BITS - 1, dtype=np.uint8)  # the ten bits between the note and its flag, always 0
+    return np.concatenate([np.asarray(bits, dtype=np.uint8), spare, np.ones(1, dtype=np.uint8)])  # note bits, spare, flag
+
+
 def build_note(origin, dest, text):  # a whole note -> audio, frame by frame
     """Return the audio of each frame of a note (header first), each about a minute long."""
     from .longbeacon import build_from_fields  # the long beacon's transmitter (imported here: longbeacon.py imports this module)
-    return [build_from_fields(np.concatenate([bits, np.ones(1, dtype=np.uint8)])) for bits in note_fields(origin, dest, text)]  # each frame's 65 bits, the note flag, then the long beacon's frame
+    return [build_from_fields(framed(bits)) for bits in note_fields(origin, dest, text)]  # each frame's 65 bits, spare and the note flag, in the long beacon's frame
 
 
 def build_receipt(origin, dest):  # a receipt -> audio
     """Return the audio of a receipt from `origin` for a note sent by `dest`, about a minute long."""
     from .longbeacon import build_from_fields  # the long beacon's transmitter
-    return build_from_fields(np.concatenate([pack_receipt(origin, dest), np.ones(1, dtype=np.uint8)]))  # its 65 bits, the note flag, then the long beacon's frame
+    return build_from_fields(framed(pack_receipt(origin, dest)))  # its 65 bits, spare and the note flag, in the long beacon's frame
 
 
 def pack_callup(origin, dest, phase, traffic=False):  # a long call-up -> 65 bits (since 0.41)
@@ -151,4 +163,4 @@ def pack_callup(origin, dest, phase, traffic=False):  # a long call-up -> 65 bit
 def build_callup(origin, dest, phase, traffic=False):  # a long call-up -> audio (since 0.41)
     """Return the audio of a long call-up (see pack_callup), about a minute long."""
     from .longbeacon import build_from_fields  # the long beacon's transmitter
-    return build_from_fields(np.concatenate([pack_callup(origin, dest, phase, traffic), np.ones(1, dtype=np.uint8)]))  # its 65 bits, the note flag, then the long beacon's frame
+    return build_from_fields(framed(pack_callup(origin, dest, phase, traffic)))  # its 65 bits, spare and the note flag, in the long beacon's frame

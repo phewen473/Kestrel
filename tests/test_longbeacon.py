@@ -7,9 +7,9 @@ def test_long_beacon_shape():  # the numbers in the specification
     from modem import longbeacon  # the long beacon
     from modem.params import FS  # 12,000 samples per second
 
-    assert longbeacon.TOTAL_TONES == 51  # 12 pattern tones and 39 body tones (36 data, 3 pilots)
-    assert abs(longbeacon.SECONDS - 59.5) < 0.01  # just under a minute
-    assert len(longbeacon.build_long_beacon("Q1AAAA", "EM93")) == longbeacon.SAMPLES == round(59.5 * FS)  # the audio is exactly that long
+    assert longbeacon.TOTAL_TONES == 55  # 12 pattern tones and 43 body tones (40 data, 3 pilots); 51 before the grid's subsquare (0.45)
+    assert abs(longbeacon.SECONDS - 64.17) < 0.01  # 64.2 s (59.5 s before 0.45)
+    assert len(longbeacon.build_long_beacon("Q1AAAA", "EM93ub")) == longbeacon.SAMPLES == 55 * 14000  # the audio is exactly that long
     spacing = longbeacon.LONG.step * longbeacon.LONG.bin_hz  # how far apart the tones are
     assert abs(spacing - 4.2857) < 0.001 and 32 * spacing < 140  # 4.29 Hz apart (five bins, since signal version 0.38), about 137 Hz for all 32
 
@@ -46,7 +46,8 @@ def test_listener_hands_over_a_long_beacon_once():  # the continuous receiver
 
     rng = np.random.default_rng(9)  # repeatable noise
     audio = rng.standard_normal(80 * FS) * 0.02  # eighty seconds of noise
-    audio[5 * FS:5 * FS + int(59.5 * FS)] += build_long_beacon("Q1AAAA", "EM93") * 0.02  # a long beacon in it, at about -10 dB
+    beacon = build_long_beacon("Q1AAAA", "EM93ub")  # a long beacon with a six-character grid (64.2 s since 0.45)
+    audio[5 * FS:5 * FS + len(beacon)] += beacon * 0.02  # in the noise, at about -10 dB
     listener, found = Listener(), []  # a receiver and what it finds
     for begin in range(0, len(audio), FS):  # one second at a time
         found += listener.feed(audio[begin:begin + FS])  # feed it
@@ -63,7 +64,7 @@ def test_long_beacon_is_sent_once_and_never_answered():  # the link rules: nobod
     sender.listen()  # listening, as the panel's stations are
     sender.long_beacon()  # ask for one
     tx = sender.poll(0.0)  # the station sends it at its next look
-    assert tx is not None and tx.kind == "long beacon" and tx.level == LONG_LEVEL and abs(tx.seconds - 59.5) < 0.01  # the long beacon
+    assert tx is not None and tx.kind == "long beacon" and tx.level == LONG_LEVEL and abs(tx.seconds - 64.17) < 0.01  # the long beacon (64.2 s since 0.45)
     assert sender.poll(1.0) is None  # nothing else follows, and it waits for no reply
     hearer = Station("Q2BB", "FN31")  # a station that hears it
     hearer.listen()  # listening

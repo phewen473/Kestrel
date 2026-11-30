@@ -2,16 +2,16 @@
 
 A normal beacon (31 seconds at L0) is heard down to about -21 dB on a steady
 path. The long beacon trades everything but the essentials for reach: it
-carries only the callsign, the four-character grid and two flags, and it
+carries only the callsign, the grid (six characters since signal version 0.45) and two flags, and it
 has no header, because its own twelve-tone pattern says what it is. That
 leaves room in about a minute for tones three times as long as L0's:
 
-    preamble (12 tones, the long pattern) | body (36 data tones with 3 pilots)
+    preamble (12 tones, the long pattern) | body (40 data tones with 3 pilots)
 
-    51 tones x 1.167 s = 59.5 s, 32 tones 4.29 Hz apart (about 137 Hz wide), centered near 1500 Hz
+    55 tones x 1.167 s = 64.2 s (51 tones, 59.5 s, until signal version 0.45 added the grid's subsquare), 32 tones 4.29 Hz apart (about 137 Hz wide), centered near 1500 Hz
     (2.57 Hz apart and 82 Hz wide until signal version 0.38).
 
-The body is 66 field bits (callsign 48, grid 15, available 1, holds mail 1,
+The body is 76 field bits (callsign 48, grid 25, available 1, holds mail 1,
 spare 1) and a CRC-16, coded with the same K=7 rate-1/2 convolutional code
 as the header and the control frames, shuffled and sent as 5-bit tones with
 a pilot before every 15 data tones, exactly as a control frame's body.
@@ -66,13 +66,13 @@ def _layout():  # the body's shape
 
 
 LAYOUT = _layout()  # worked out once
-TOTAL_TONES = PREAMBLE_TONES + LAYOUT["total"]  # tones in the whole frame (51)
-SECONDS = TOTAL_TONES * LONG.seconds  # its airtime (59.5 s)
+TOTAL_TONES = PREAMBLE_TONES + LAYOUT["total"]  # tones in the whole frame (55; 51 before 0.45)
+SECONDS = TOTAL_TONES * LONG.seconds  # its airtime (64.2 s; 59.5 s before 0.45)
 SAMPLES = TOTAL_TONES * LONG.samples  # and in samples
 
 
 def pack(call, grid, available=True, holds_mail=False):  # fields -> bits
-    """Return the 66 field bits of a long beacon."""
+    """Return the 76 field bits of a long beacon (66 before 0.45)."""
     flags = np.array([int(bool(available)), int(bool(holds_mail)), 0], dtype=np.uint8)  # available, holds mail, spare
     return np.concatenate([call_to_bits(call), grid_to_bits(grid), flags])  # callsign, grid, flags
 
@@ -88,8 +88,10 @@ def build_long_beacon(call, grid, available=True, holds_mail=False):  # the tran
     return build_from_fields(pack(call, grid, available, holds_mail))  # the fields, sent in the long frame
 
 
-def build_from_fields(fields):  # any 66 field bits -> a long frame's audio
-    """Return the audio of a long frame carrying the 66 field bits `fields` (a long beacon's, or a long note's since 0.34)."""
+def build_from_fields(fields):  # any 76 field bits -> a long frame's audio (66 before 0.45)
+    """Return the audio of a long frame carrying the 76 field bits `fields` (a long beacon's, or a long note's since 0.34; 66 before 0.45)."""
+    if len(fields) != FIELD_BITS:  # every long frame has the same body
+        raise ValueError(f"a long frame carries {FIELD_BITS} field bits")  # refuse nonsense
     data = np.concatenate([fields, crc16(fields)])  # the fields and their check value
     coded = conv_encode(data)  # error correction
     coded = np.concatenate([coded, np.zeros(LAYOUT["padded"] - LAYOUT["coded"], dtype=np.uint8)])  # round up to whole tones
@@ -197,7 +199,7 @@ def _smeared(band):  # three-bin and five-bin sums of each tone position (since 
 
 
 def body_tones(data):  # the tones a body's bits are sent as
-    """Return the 39 tone numbers of the body carrying `data` (fields and check value)."""
+    """Return the 43 tone numbers of the body carrying `data` (fields and check value; 39 before 0.45)."""
     coded = conv_encode(data)  # error correction
     coded = np.concatenate([coded, np.zeros(LAYOUT["padded"] - LAYOUT["coded"], dtype=np.uint8)])  # round up to whole tones
     tones = np.zeros(LAYOUT["total"], dtype=np.int64)  # room for every body tone
@@ -240,6 +242,8 @@ def decode_energies(energies, measure=None):  # energies -> fields
         return None, -99.0  # not a long beacon (or too damaged)
     try:  # the check passed, so this should work
         if data[FIELD_BITS - 1]:  # the last field bit set: a long note's frame (since 0.34), not a long beacon
+            if data[longnote.FIELD_BITS:FIELD_BITS - 1].any():  # the spare bits between a note and its flag are always 0 (since 0.45)
+                raise ValueError("not a long-note frame")  # damage that passed the check
             fields = longnote.unpack(data[:longnote.FIELD_BITS])  # its fields
         else:  # a long beacon
             fields = unpack(data[:FIELD_BITS])  # the fields

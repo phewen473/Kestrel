@@ -169,7 +169,8 @@ def test_locator_and_level_list_coding():  # the other small fields inside contr
     from modem import control  # the control-frame field packer
     for grid in ("EM92", "AA00", "RR99", "fn31"):  # corners of the locator range, and lower case
         assert control.bits_to_grid(control.grid_to_bits(grid)) == grid.upper()  # it comes back in capitals
-    for bad in ("EM9", "SM92", "EMX2", "EM92AB"):  # too short, a letter past R, a letter for a digit, too long
+    assert control.bits_to_grid(control.grid_to_bits("EM92ab")) == "EM92ab"  # six characters since 0.45, the subsquare in small letters
+    for bad in ("EM9", "SM92", "EMX2", "EM92A", "EM92AY", "EM92ABC"):  # too short, a letter past R, a letter for a digit, five characters, a subsquare letter past X, too long
         with pytest.raises(ValueError):  # each must be refused
             control.grid_to_bits(bad)  # try to encode it
     assert control.bits_to_levels(control.levels_to_bits((0, 2, 4))) == (0, 2, 4)  # the list of levels survives

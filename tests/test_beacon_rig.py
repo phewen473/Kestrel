@@ -8,10 +8,10 @@ from modem.frame import build_beacon, control_seconds, receive  # the transmitte
 from modem.params import CONTROL_BITS, FRAME_TYPE_BEACON  # the beacon's size and type
 
 
-def test_beacon_is_101_bits_and_round_trips():  # the layout, both ways (compiled and Python)
-    assert CONTROL_BITS[FRAME_TYPE_BEACON] == 101  # 75 before 0.40, plus 16 for the rig and 10 for the watts
+def test_beacon_is_111_bits_and_round_trips():  # the layout, both ways (compiled and Python)
+    assert CONTROL_BITS[FRAME_TYPE_BEACON] == 111  # 75 before 0.40, plus 16 for the rig and 10 for the watts; plus 10 for the grid's subsquare in 0.45
     bits = control.pack_beacon("Q1AA", "EM93", (0, 1, 2, 3, 4), rig="1035  Yaesu FT-991", watts=39.4)  # a beacon (the rig as Settings keeps it)
-    assert len(bits) == 101  # its length
+    assert len(bits) == 111  # its length
     fields = control.unpack(FRAME_TYPE_BEACON, bits)  # read back (compiled when the library is in use)
     assert fields["rig"] == 1035 and fields["watts"] == 39 and fields["origin"] == "Q1AA" and fields["grid"] == "EM93"  # what it carries
     saved, native._lib = native._lib, None  # the pure Python reference

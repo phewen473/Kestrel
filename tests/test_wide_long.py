@@ -12,11 +12,11 @@ def _faded(audio, spread_hz, snr_db, seed):  # the frame through a two-path fadi
     return add_noise(a.real, snr_db, float(np.mean(audio ** 2)), rng)  # and noise at that SNR (2.5 kHz)
 
 
-def test_wide_spacing_numbers():  # five bins, 4.29 Hz, 137 Hz in all, still 59.5 s
+def test_wide_spacing_numbers():  # five bins, 4.29 Hz, 137 Hz in all, 64.2 s since 0.45
     from modem import longbeacon  # the long frame
     assert longbeacon.LONG.step == 5  # five bins apart
     assert abs(longbeacon.LONG.step * longbeacon.LONG.bin_hz - 4.2857) < 0.001  # 4.29 Hz
-    assert abs(longbeacon.SECONDS - 59.5) < 0.01  # unchanged length
+    assert abs(longbeacon.SECONDS - 64.17) < 0.01  # 64.2 s since the grid's subsquare (0.45; 59.5 s before)
     low, high = longbeacon.LONG.tone_bins[0] * longbeacon.LONG.bin_hz, longbeacon.LONG.tone_bins[-1] * longbeacon.LONG.bin_hz  # the band
     assert 1420 < low < 1440 and 1560 < high < 1570  # about 1431 to 1564 Hz
     assert longbeacon.CLEAN_HALF_HZ >= (high - low) / 2 + 50  # the carrier cleaner covers the band and the frequency error allowed

@@ -1,6 +1,6 @@
 # Kestrel Technical Description
 
-**Version 0.44R3 (draft), November 30, 2026.** Version 0.44R3 fixes the reference program's automatic update only: the setup program now waits for Kestrel to close and starts it again itself, with no PowerShell helper, which some antivirus programs blocked; nothing sent changes and 0.44R3 works with 0.44, 0.44R1 and 0.44R2. **Version 0.44R2 (draft), November 29, 2026.** In first on-air tests since November 18, 2026. Version 0.44R2 fixes acknowledgment bursts in the reference program: the start of every burst was thrown away with the station's own signal (Section 5.11), and a repeated message is now always acknowledged with a frame (Section 6.5); nothing sent changes and 0.44R2 works with 0.44 and 0.44R1. **Version 0.44R1 (draft), November 27, 2026.** Version 0.44R1 fixes the reference program's automatic update only (its helper hung at "waiting for Kestrel to close"); nothing sent changes and 0.44R1 works with 0.44. **Version 0.44 (draft), November 26, 2026.** Version 0.44 changes the signal: the channel report carried by answers and acknowledgment frames now also says how old its measurement is and gives the reporting station's own band noise, its S-meter reading (Section 5.8), so a station can tell a fresh report from one repeated because nothing newer was heard, and "you are weak" from "I am noisy". The answer frame grows from 139 to 147 bits and the acknowledgment frame from 48 to 56. **Signal version 0.44: stations running 0.43 or earlier cannot read 0.44 answers and acknowledgment frames, nor 0.44 stations theirs; both stations of a contact must run 0.44.** Beacons, message frames, acknowledgment bursts, the long beacon, long notes and the long call-up are unchanged. Version 0.43 sent every frame's signature pattern twice, once at the start and once after the body, with the second header copy's check value marked, so a frame whose start has faded away is found from its end (Sections 5.1 and 5.4).
+**Version 0.45 (draft), November 30, 2026.** Version 0.45 changes the signal: grid locators are sent with six characters (Section 5.8, locator coding), in 25 bits instead of 15, so a station's position is known to within about 3 miles instead of about 50. The beacon grows from 101 to 111 bits and the answer from 147 to 157 (1.6 s more at L0, 0.3 s at L2), and the long frame (Section 5.9) from 66 to 76 field bits, 55 tones and 64.2 s instead of 51 and 59.5 s; long notes and the long call-up use the same frame and grow with it (Section 6.16). A station with only four characters set still sends them. **Signal version 0.45: stations running 0.44 or earlier cannot read 0.45 beacons, answers or long frames, nor 0.45 stations theirs; both stations of a contact must run 0.45.** Acknowledgments, acknowledgment bursts, identifications, mail notices and message frames are unchanged. **Version 0.44R3 (draft), November 30, 2026.** Version 0.44R3 fixes the reference program's automatic update only: the setup program now waits for Kestrel to close and starts it again itself, with no PowerShell helper, which some antivirus programs blocked; nothing sent changes and 0.44R3 works with 0.44, 0.44R1 and 0.44R2. **Version 0.44R2 (draft), November 29, 2026.** In first on-air tests since November 18, 2026. Version 0.44R2 fixes acknowledgment bursts in the reference program: the start of every burst was thrown away with the station's own signal (Section 5.11), and a repeated message is now always acknowledged with a frame (Section 6.5); nothing sent changes and 0.44R2 works with 0.44 and 0.44R1. **Version 0.44R1 (draft), November 27, 2026.** Version 0.44R1 fixes the reference program's automatic update only (its helper hung at "waiting for Kestrel to close"); nothing sent changes and 0.44R1 works with 0.44. **Version 0.44 (draft), November 26, 2026.** Version 0.44 changes the signal: the channel report carried by answers and acknowledgment frames now also says how old its measurement is and gives the reporting station's own band noise, its S-meter reading (Section 5.8), so a station can tell a fresh report from one repeated because nothing newer was heard, and "you are weak" from "I am noisy". The answer frame grows from 139 to 147 bits and the acknowledgment frame from 48 to 56. **Signal version 0.44: stations running 0.43 or earlier cannot read 0.44 answers and acknowledgment frames, nor 0.44 stations theirs; both stations of a contact must run 0.44.** Beacons, message frames, acknowledgment bursts, the long beacon, long notes and the long call-up are unchanged. Version 0.43 sent every frame's signature pattern twice, once at the start and once after the body, with the second header copy's check value marked, so a frame whose start has faded away is found from its end (Sections 5.1 and 5.4).
 
 This document is the public technical description of the Kestrel digital mode under FCC rule 97.309(a)(4). It will be updated, with a new version number, whenever the transmitted signal changes.
 
@@ -246,28 +246,28 @@ Beacons, answers, acknowledgments, identifications and mail notices are short fr
 
 | Frame | Field bits | Bits sent after coding and padding | Body tones | Interleaver step |
 |---|---|---|---|---|
-| Beacon | 101 | 250 | 54 | 157 |
-| Answer | 147 (139 before 0.44) | 340 | 73 | 211 |
+| Beacon | 111 (101 before 0.45) | 270 | 58 | 167 |
+| Answer | 157 (147 before 0.45, 139 before 0.44) | 360 | 77 | 223 |
 | Acknowledgment | 56 (48 before 0.44) | 160 | 35 | 99 |
 | Identification | 61 | 170 | 37 | 107 |
 | Mail notice | 192 | 430 | 92 | 267 |
 
-Airtime of a whole control frame (since 0.43 each frame carries its pattern and a header copy at both ends; the answer and the acknowledgment grew in 0.44):
+Airtime of a whole control frame (since 0.43 each frame carries its pattern and a header copy at both ends; the answer and the acknowledgment grew in 0.44, the beacon and the answer in 0.45):
 
 | Frame | L0 | L1 | L2 | L3 | L4 |
 |---|---|---|---|---|---|
-| Beacon | 40.8 s | 13.8 s | 9.2 s | 4.6 s | 2.3 s |
-| Answer | 48.4 s | 16.3 s | 10.9 s | 5.4 s | 2.7 s |
+| Beacon | 42.4 s | 14.3 s | 9.5 s | 4.8 s | 2.4 s |
+| Answer | 50.0 s | 16.9 s | 11.2 s | 5.6 s | 2.8 s |
 | Acknowledgment | 33.2 s | 11.2 s | 7.5 s | 3.7 s | 1.9 s |
 | Identification | 34.0 s | 11.5 s | 7.6 s | 3.8 s | 1.9 s |
 | Mail notice | 56.0 s | 18.9 s | 12.6 s | 6.3 s | 3.1 s |
 
-**Beacon (type 2), 101 bits** (75 before 0.40)
+**Beacon (type 2), 111 bits** (101 before 0.45, 75 before 0.40)
 
 | Field | Bits | Meaning |
 |---|---|---|
 | Origin | 48 | Callsign of the beaconing station (Section 4.2) |
-| Locator | 15 | Four-character Maidenhead grid locator |
+| Locator | 25 | Maidenhead grid locator of six characters, or four when the station has set only four (coding below; 15 bits, four characters only, before 0.45) |
 | Levels | 8 | Speed levels the station can use: the bit for level n has the value 2^n |
 | Listening | 1 | 1 when the station will take answers; 0 for a presence beacon from a station whose operator is not available (Section 6.11) |
 | Mail check | 1 | 1 asks any station holding mail for the origin to deliver it now |
@@ -276,13 +276,13 @@ Airtime of a whole control frame (since 0.43 each frame carries its pattern and 
 | Rig type | 16 | The station's radio as its Hamlib model number (for example 1035 for the Yaesu FT-991); 0 when not said (since 0.40) |
 | Power | 10 | The station's transmit power in whole watts, 1 to 1023; 0 when not said (since 0.40) |
 
-**Answer (type 3), 147 bits** (139 before 0.44)
+**Answer (type 3), 157 bits** (147 before 0.45, 139 before 0.44)
 
 | Field | Bits | Meaning |
 |---|---|---|
 | Destination | 48 | Callsign of the beaconing station being answered |
 | Origin | 48 | Callsign of the answering station |
-| Locator | 15 | Four-character Maidenhead grid locator of the origin, coded as in the beacon (since 0.33); all ones (32767) when the origin has no locator set. Any other value above 32399 makes the frame invalid. Answers and directed calls carry it so that every station heard in a call-up has a known location for propagation predictions (Section 6.15) |
+| Locator | 25 | Grid locator of the origin, coded as in the beacon (since 0.33; six characters since 0.45); all ones (33,554,431) when the origin has no locator set. Any other value of 18,694,800 or more makes the frame invalid. Answers and directed calls carry it so that every station heard in a call-up has a known location for propagation predictions (Section 6.15) |
 | Channel report | 26 | How the beacon was received (see below); in a directed call, how the called station was last heard, if lately |
 | Levels | 8 | Speed levels the answering station can use |
 | Mail check | 1 | 1 asks the beaconing station to deliver any mail it holds for the origin |
@@ -331,28 +331,28 @@ Airtime of a whole control frame (since 0.43 each frame carries its pattern and 
 
 **Using the age and the noise (since 0.44).** A report repeated because nothing newer was heard says so by its age. A station never raises the level it sends at on a report whose age code is 3 or more (4 minutes or older); it may still lower it. The noise reading is shown to the operator beside the SNR the other station reports, so that a weak report from a station with a high noise reading points to noise at that end rather than to a weak signal (on the air in November 2026 one station heard the other at about -2 dB while being heard at -17 to -30 dB, with more power). It is not used by the link rules.
 
-**Locator coding.** The two letters (A to R) count 0 to 17 and the two digits 0 to 9. The locator is the number ((first letter x 18 + second letter) x 10 + first digit) x 10 + second digit, sent as 15 bits, most significant bit first.
+**Locator coding (since 0.45).** The first two letters (A to R) count 0 to 17, the two digits 0 to 9, and the fifth and sixth letters (A to X, the subsquare) 0 to 23. The square is the number S = ((first letter x 18 + second letter) x 10 + first digit) x 10 + second digit (0 to 32,399); the subsquare is U = fifth letter x 24 + sixth letter (0 to 575), or 576 when the station gives only four characters. The locator is sent as S x 577 + U in 25 bits, most significant bit first; a value whose S is 32,400 or more is not a locator. Receivers show the locator in the usual way, the subsquare in small letters (EM93ub). A six-character locator places a station within about 3 miles; a four-character one only within its square, about 70 by 60 miles at mid-latitudes, so a distance worked out from four characters can be wrong by tens of miles and the reference program marks it as approximate. (Until 0.45 only four characters were sent, as S in 15 bits.)
 
 ### 5.9 Long beacon
 
 The long beacon (signal version 0.27) is a compact frame for being heard where nothing else gets through. It carries only what discovery needs and has no header: its own twelve-tone pattern says what it is.
 
 1. **Pattern:** twelve tones, 18, 25, 30, 16, 5, 26, 21, 9, 2, 14, 23, 4, at the long beacon's tone length. The pattern follows the rules of Section 5.1.
-2. **Body:** 36 data tones and 3 pilots (Section 5.5), 39 tones in all.
+2. **Body:** 40 data tones and 3 pilots (Section 5.5), 43 tones in all (36 and 3, 39 in all, before 0.45).
 
 **Tones.** 32 tones, one at a time, as at every level (Section 5.2), but each held 14,000 samples (1.1667 s). One bin is 0.857 Hz; the tones are 5 bins (4.286 Hz) apart, the lowest at bin 1670 (1431.43 Hz) and the highest at bin 1825 (1564.29 Hz), so the signal is about 137 Hz wide. (Until signal version 0.38 the tones were 3 bins, 2.571 Hz, apart and the signal 82 Hz wide; the wider spacing loses nothing on a steady path and reads through two to three times the Doppler spread: see "Reading smeared tones" below.) The receiver reports the long beacon's level as LB (the number 7 in programs).
 
-**Airtime.** 51 tones x 1.1667 s = 59.5 seconds.
+**Airtime.** 55 tones x 1.1667 s = 64.2 seconds (51 tones, 59.5 seconds, before 0.45 added the grid's subsquare; the long beacon was planned at about a minute, and the operator accepted the extra 4.7 s for six-character locators).
 
-**Body.** 66 field bits followed by the 16-bit check value of Section 4 (82 bits), encoded with the header's convolutional code (six zero bits added, rate 1/2: 176 bits), padded to 180 bits (36 tones), interleaved by the rule of Section 5.3 (step 113) and sent with a pilot before every 15 data tones. Pilots use tones 3, 10 and 17.
+**Body.** 76 field bits followed by the 16-bit check value of Section 4 (92 bits), encoded with the header's convolutional code (six zero bits added, rate 1/2: 196 bits), padded to 200 bits (40 tones), interleaved by the rule of Section 5.3 (step 123; before 0.45: 66 field bits, 180 bits, 36 tones, step 113) and sent with a pilot before every 15 data tones. Pilots use tones 3, 10 and 17.
 
 | Field | Bits | Meaning |
 |---|---|---|
 | Callsign | 48 | The sending station (Section 4.2) |
-| Grid locator | 15 | Four characters, coded as in Section 5.8 |
+| Grid locator | 25 | Six characters (or four), coded as in Section 5.8 (15 bits, four characters, before 0.45) |
 | Available | 1 | 1 when the operator is taking contacts (Section 6.11) |
 | Holds mail | 1 | 1 when the station holds mail for others |
-| Spare | 1 | Always 0 in a long beacon; 1 marks a long-note frame (Section 6.16), whose other 65 field bits are laid out differently |
+| Spare | 1 | Always 0 in a long beacon; 1 marks a long-note frame (Section 6.16), whose other field bits are laid out differently |
 
 **Why this shape.** Simulation (tools/bottom_study.py, 40 beacons a point) of today's beacon with its tones held longer found that 1.6 s tones reach about -28 dB on a steady path but need 125 seconds; tones 1.25 Hz apart smear in heavy fading, while 2.5 Hz apart lose nothing on a steady path and gain about 6 dB in heavy fading; 3.2 s tones (250 s) reach -30 dB on a steady path but only -21 dB (nine in ten) in the worst fading. No timed slots were needed at any of these lengths. Keeping the long beacon to about a minute meant dropping the header, the level list and the other beacon flags, which leaves room for tones three times as long as L0's. **Sensitivity** (40 long beacons a point, through the full receiver, frequency error up to 2 Hz): every one decodes down to -25.6 dB on a steady path (nine in ten at -26.6 dB, about half at -27.6 dB), and nine in ten down to -18.6 dB in the worst of light, moderate and heavy fading (about half at -22.6 dB). For comparison, an L0 beacon (31 s): -21 dB on a steady path, and -14 dB nine in ten and -20 dB about half in the worst fading; WSPR is about -28 dB with 111 seconds and timed slots.
 
@@ -435,7 +435,7 @@ Since 0.30 every beacon has the mail-check flag set. A station that holds mail f
 
 A station may send a **long beacon** (Section 6.13) instead of this call-up. The beacon of this section is the default and is called the short beacon where the two need telling apart.
 
-- **Middle level first.** Every call-up begins at L2, where the beacon (7.0 s), answer (9.5 s since 0.33, which added the answering station's locator) and confirmation (5.9 s) each take under 10 seconds and the whole exchange holds the calling frequency for about 25 seconds; at L0 it takes about 100. L2 needs a signal of about -14 dB (Section 5.2). If an L2 beacon brings no answer it can decode, the station beacons again at once at L0, which reaches down to about -20 dB; this second beacon does not count as one of the tries. Later beacons in the same call go at L0. The next call-up, after a contact or a later round, starts at L2 again. In the simulator (tools/callup_study.py) this cut the expected time on the calling frequency from 99 to 24 seconds on any steady path of -14 dB or better, and from 107-134 to 24-66 seconds in moderate fading at -10 dB or better, at a cost of about 21 seconds for stations too weak for L2.
+- **Middle level first.** Every call-up begins at L2, where the beacon (9.5 s as of 0.45), answer (11.2 s; it has carried the answering station's locator since 0.33) and confirmation each take about 10 seconds and the whole exchange holds the calling frequency for about 25 seconds; at L0 it takes about 100. L2 needs a signal of about -14 dB (Section 5.2). If an L2 beacon brings no answer it can decode, the station beacons again at once at L0, which reaches down to about -20 dB; this second beacon does not count as one of the tries. Later beacons in the same call go at L0. The next call-up, after a contact or a later round, starts at L2 again. In the simulator (tools/callup_study.py) this cut the expected time on the calling frequency from 99 to 24 seconds on any steady path of -14 dB or better, and from 107-134 to 24-66 seconds in moderate fading at -10 dB or better, at a cost of about 21 seconds for stations too weak for L2.
 - **Repeating a beacon.** A station that is otherwise listening may call for a partner again from time to time. Each round is one beacon and its reply window; if nobody answers, the station goes back to listening. Rounds are at least 5 minutes apart (the operator program allows 5 to 60 minutes), measured from the start of one round to the start of the next. A round is not sent while the station is in a contact, has answered another station and is waiting for the lock to be confirmed, or is making a directed call; after a contact the interval starts again from the end of the contact.
 - **Attended operation.** Repeating beacons start only when the operator asks for them. The operator program stops them by itself after a period with no operator activity at the station (2 hours by default, adjustable from 15 minutes to 12 hours, or turned off by the operator), so that a station left alone does not go on calling. A station repeating beacons with nobody at the controls is under automatic control (Section 2).
 
@@ -623,9 +623,9 @@ Nothing here is part of the signal; it helps the operator choose a band and a ti
 
 ### 6.16 Long notes (since 0.34)
 
-A long note is a short message sent in long-beacon frames (Section 5.9), for paths too weak for any speed level: it is heard where the long beacon is heard, about 5 dB below L0. It is slow: a frame of about a minute carries eight characters.
+A long note is a short message sent in long-beacon frames (Section 5.9), for paths too weak for any speed level: it is heard where the long beacon is heard, about 5 dB below L0. It is slow: a frame of 64.2 s (59.5 s before 0.45) carries eight characters.
 
-**Frames.** Each frame is a long-beacon frame (same pattern, tones, body, coding and check value) whose last field bit, the long beacon's spare, is 1. The other 65 field bits are one of three kinds:
+**Frames.** Each frame is a long-beacon frame (same pattern, tones, body, coding and check value) whose last field bit, the long beacon's spare, is 1. Its first 65 field bits are one of the kinds below; since 0.45 the ten field bits between them and the last bit are spare and always 0, and a receiver refuses a long-note frame in which any of them is 1 (before 0.45 the long frame had 66 field bits and nothing came between):
 
 | Kind | Fields (bits) |
 |---|---|
@@ -635,9 +635,9 @@ A long note is a short message sent in long-beacon frames (Section 5.9), for pat
 
 Kind 3 is not used. A **code** stands for a callsign: the low 12 bits of the CRC-16 (Section 4) of its 48 address bits (Section 4.2), with 0 replaced by 1; the code 0 means ALL. A **character** is a 6-bit number standing for one of these 64, in order from 0: space, A to Z, 0 to 9, then `. , ? ! ' " / : ; - + = ( ) @ # & * % $ < > _ [ ] ^ |`. Small letters are sent as capitals; other characters cannot be sent. A receiver accepts a header only if its callsign has the shape of an amateur callsign, a receipt only if, in addition, its spare bits are 0, and a text frame only if its code is not 0. (Before 0.39 a header had two bits for the count and a spare bit, and a text frame two bits for its number and seven characters of 7-bit ASCII.)
 
-**A note** is a header followed by one to eight text frames: up to 64 characters, with trailing spaces removed. Each frame is its own transmission of 59.5 s, with the usual turnaround between them, so a note takes two to nine minutes. A telemetry message (Section 6.12) of up to 64 characters may be sent as a long note; it then carries the grid, power and count and as many stations as fit (about four). A receiver keeps the parts of a note it has heard for 40 minutes while it waits for the rest (three tries of the longest note). It is sent only when no contact is under way, and, like a long beacon, only when the frequency is clear (Section 6.14). The header carries the sender's callsign, which identifies the station.
+**A note** is a header followed by one to eight text frames: up to 64 characters, with trailing spaces removed. Each frame is its own transmission of 64.2 s (59.5 s before 0.45), with the usual turnaround between them, so a note takes two to ten minutes. A telemetry message (Section 6.12) of up to 64 characters may be sent as a long note; it then carries the grid, power and count and as many stations as fit (about four). A receiver keeps the parts of a note it has heard for 40 minutes while it waits for the rest (three tries of the longest note). It is sent only when no contact is under way, and, like a long beacon, only when the frequency is clear (Section 6.14). The header carries the sender's callsign, which identifies the station.
 
-**Receipt.** A station that receives the whole of a note addressed to it (its code in the header's destination) answers with a receipt, one long frame, once the frequency is free; it answers again if the same note arrives again more than 90 seconds later. A note to ALL gets no receipt and is sent once. A note to one station whose receipt is not heard within 150 seconds after its last frame is sent again, up to three times in all. The receiving station keeps the measurements of frames that did not decode and adds later copies to them (Section 5.9, "Adding repeats together"), so each try reaches further: two copies are heard about 2 dB further down than one.
+**Receipt.** A station that receives the whole of a note addressed to it (its code in the header's destination) answers with a receipt, one long frame, once the frequency is free; it answers again if the same note arrives again more than 90 seconds later. A note to ALL gets no receipt and is sent once. A note to one station whose receipt is not heard within 155 seconds (150 before 0.45 lengthened the long frame) after its last frame is sent again, up to three times in all. The receiving station keeps the measurements of frames that did not decode and adds later copies to them (Section 5.9, "Adding repeats together"), so each try reaches further: two copies are heard about 2 dB further down than one.
 
 **Short contacts that cannot carry the traffic (reference program, since 0.43).** When a station in a short-frame contact has messages waiting for its partner, and the partner's latest full report (no more than 10 minutes old) says it hears this station at -22 dB or less and asks for L0, the waiting messages are taken out of the outbox and queued as long notes to the partner, and the contact is closed once any frame under way is done. On November 25 and 26 four L0 tries at a reported -17 dB failed and reports reached -30 dB. (With 0.43's retries combined, burst acknowledgments and second tries, L0 traffic is expected to hold to about -20 dB in slow fading; the switch is set below that.)
 
@@ -653,7 +653,7 @@ On a fading HF path the short levels need about -8 dB (Section 5.2's table), whi
 
 **The frame** is a long-note frame (Section 6.16) of kind 3: kind (2 bits) | origin callsign (48) | destination code (12) | phase (2) | traffic waiting (1). Phase 0 is a call, 1 an answer (the called station accepts), 2 "not available"; phase 3 is not sent. The traffic bit says the caller has a message waiting for the station called.
 
-**When.** Short calls go first: L2, then L0 (Section 6.11). When the station called has lately been heard only in long frames, the short calls stop after two; otherwise after the usual five. A long call follows when the frequency is clear (Section 6.14). The station called answers at once, without waiting for a clear frequency, as for a receipt; while its operator is unavailable it sends one "not available" reply instead. With no answer within 150 seconds the call is sent once more (two tries in all); the receiver adds copies together (Section 5.9).
+**When.** Short calls go first: L2, then L0 (Section 6.11). When the station called has lately been heard only in long frames, the short calls stop after two; otherwise after the usual five. A long call follows when the frequency is clear (Section 6.14). The station called answers at once, without waiting for a clear frequency, as for a receipt; while its operator is unavailable it sends one "not available" reply instead. With no answer within 155 seconds (150 before 0.45) the call is sent once more (two tries in all); the receiver adds copies together (Section 5.9).
 
 **The long contact.** A station that sends an answer, and a station that reads one, are in a long contact. Each side's waiting messages for the other go as long notes (Section 6.16): small letters as capitals, a character a note cannot carry as "?", 64 characters to a note. The long contact lasts while long frames keep coming from the partner, and lapses 30 minutes after the last one.
 

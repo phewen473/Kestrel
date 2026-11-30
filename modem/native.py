@@ -19,7 +19,7 @@ import sys  # which platform this is
 
 import numpy as np  # numerical arrays
 
-ABI_VERSION = 20  # the library interface this file was written for (KES_ABI_VERSION in cpp/include/kestrel.h; 20: the channel report's age and noise reading, signal version 0.44)
+ABI_VERSION = 21  # the library interface this file was written for (KES_ABI_VERSION in cpp/include/kestrel.h; 21: six-character grid locators, signal version 0.45; 20: the channel report's age and noise reading, signal version 0.44)
 from .params import RAMP_S  # how long each transmission fades in and out (passed to the compiled transmitter)  # noqa: E402
 
 _DOUBLE_P = ctypes.POINTER(ctypes.c_double)  # a pointer to doubles
@@ -29,7 +29,7 @@ _LONG_P = ctypes.POINTER(ctypes.c_long)  # a pointer to longs
 
 
 class _Fields(ctypes.Structure):  # KesFields in kestrel.h: the named fields of a control frame or an address block
-    _fields_ = [("origin", ctypes.c_char * 10), ("dest", ctypes.c_char * 10), ("grid", ctypes.c_char * 5),  # addresses and the locator
+    _fields_ = [("origin", ctypes.c_char * 10), ("dest", ctypes.c_char * 10), ("grid", ctypes.c_char * 7),  # addresses and the locator (up to six characters since ABI 21)
                 ("levels", ctypes.c_int), ("listening", ctypes.c_int), ("mail_check", ctypes.c_int), ("holds_mail", ctypes.c_int),  # level list and flags
                 ("wide", ctypes.c_int), ("directed", ctypes.c_int), ("final_flag", ctypes.c_int),  # more flags
                 ("link", ctypes.c_long), ("msg_id", ctypes.c_long), ("part", ctypes.c_long), ("status", ctypes.c_long),  # numbers
@@ -768,7 +768,7 @@ def pack_control(frame_type, **values):  # control.py pack_beacon, pack_answer, 
     fields = _Fields()  # all zero
     for name, value in values.items():  # each field given
         if name in ("origin", "dest", "grid"):  # text
-            text = _ascii(value, 4 if name == "grid" else 9)  # as bytes
+            text = _ascii(value, 6 if name == "grid" else 9)  # as bytes (a locator of up to six characters since ABI 21)
             if text is None:  # not something the library takes
                 return None  # Python
             setattr(fields, name, text)  # stored
