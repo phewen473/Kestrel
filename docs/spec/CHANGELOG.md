@@ -2,7 +2,7 @@
 
 ## 0.46 (draft) - November 30, 2026
 
-Signal change for quicker exchanges between two stations. A station running 0.45 or earlier cannot read a short frame or recognize a fast burst; both stations of a contact must run 0.46. Not yet released as an installer and not yet tried on the air.
+Signal change for quicker exchanges between two stations. A station running 0.45 or earlier cannot read a short frame or recognize a fast burst; both stations of a contact must run 0.46. Not yet tried on the air.
 
 - **Why.** Measured on the reference program: a 6-character chat line went out in a 50-character frame (88 s at L0, 20 s at L2, 5 s at L4), every acknowledgment burst took 9.6 s whatever the level, and the sending station looked for the burst only once, 18.1 s after its frame. On a good path most of a chat line's time was waiting.
 - **Short frame sizes (Sections 4, 5.2, 5.4).** Four more size classes of 8, 16, 24 and 36 characters, named by the header's size field with its last field bit set (the bit was spare in message frames; in a beacon it still means power steps). Bodies of 108, 164, 220 and 304 bits, whole frames of 95, 119, 142 and 179 tones against 220 for the 50-character size: 38, 48, 57 and 72 s at L0, 2.1 to 4.0 s at L4. Same code, interleaving and pilots. Simulated at L0, L2 and L4, steady and fading, they were read at least as often as the 50-character frame at every SNR.
