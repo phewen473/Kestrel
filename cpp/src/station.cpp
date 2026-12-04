@@ -2129,6 +2129,10 @@ struct KesStation {  /* its state and rules */
             say(now, std::to_string(candidates.items().size()) + " answer(s) in the window; choosing " + text(chosen, "origin"));  /* explain */
             return lock_with(chosen, now);  /* lock */
         }  /* end of the wide window */
+        if (is(waited_for, "answer") && (beacon_sent_at > 0 || beacons < kBeaconTries) && hold(now, "beacon", 0)) {  /* another beacon would follow, but the frequency is in use: perhaps a station is calling late */
+            pending = waited_for;  /* keep the reply window open; looked at again at the next poll */
+            return Json();  /* nothing sent until the frequency is clear (spec Section 6.14) */
+        }  /* end of the hold */
         if (is(waited_for, "answer") && beacon_sent_at > 0) {  /* no answer to the faster beacon */
             long was = beacon_sent_at;  /* its level */
             callup = 0;  /* L0 now */

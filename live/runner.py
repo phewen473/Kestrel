@@ -402,12 +402,23 @@ def run_station(station, source, sink, ptt, say=print, limit_s=None, stay_on=Fal
     listener = Listener()  # the continuous receiver
     bursts = BurstWatch()  # listens for an acknowledgment burst after a frame that awaits one (since 0.43)
     audio_end = [0.0]  # when the last transmission's audio ran out (since 0.44R2)
-    listener.on_progress = on_progress  # the frame strip, if the caller shows one (since 0.37)
+    arriving = [0.0]  # the moment (time.monotonic) until which a Kestrel frame whose header has been read is still arriving (since 0.46R1)
+
+    def progress(report):  # after every search: the frames arriving now
+        for frame in report.get("frames", ()):  # each frame being followed
+            if frame.get("header") is not None and frame.get("total_s"):  # its header has been read, so its length is known
+                left = frame["total_s"] - frame["arrived_s"]  # how much of it is still to come
+                if left > 0:  # some
+                    arriving[0] = max(arriving[0], time.monotonic() + left)  # the frequency is in use until then, however weak the frame
+        if on_progress is not None:  # the caller shows a frame strip (since 0.37)
+            on_progress(report)  # passed on
+
+    listener.on_progress = progress if (listen_first or on_progress is not None) else None  # the frame strip, and the frames this station must not transmit over
     listener.expect = lambda: (station.call, [station.target, station.partner] + list(expect() if expect is not None else ()))  # this station's callsign, and those it expects: the one it calls, its partner, and any the caller adds (since 0.31R1)
     started = time.monotonic()  # the moment the clock starts
     watch = ChannelWatch() if listen_first else None  # listens for other signals on the frequency
     if watch is not None:  # listening before transmitting
-        station.busy = lambda level: watch.busy(*band_of(level))  # the station asks before it starts anything unasked
+        station.busy = lambda level: time.monotonic() < arriving[0] or watch.busy(*band_of(level))  # the station asks before it starts anything unasked: a Kestrel frame known to be arriving (its header read, since 0.46R1), or any other signal where the transmission would go
     log_near = attach_signal_log(listener, signal_log, dial_khz)  # searches and near misses go to the signal log, if there is one
     class _Logging:  # whether the signal log is being written, asked afresh each time (it may be turned on or off during a run)
         def __bool__(self):  # true while the log is on
@@ -435,6 +446,7 @@ def run_station(station, source, sink, ptt, say=print, limit_s=None, stay_on=Fal
     gave_up = [None]  # a callsign the short calls just failed to reach, for a long call to follow (in a list so the loop can change it; since 0.41)
     inbox_seen = [0]  # how many received messages the idle watch has looked at (since 0.41)
     reported = [None]  # the partner's latest full report of this station: (time, SNR, level asked for) (since 0.43)
+    free_at = [0.0]  # the moment (time.monotonic) before which nothing may be sent: the end of the frame just read, plus the turnaround pause when the transmission is a reply to it (since 0.46R1)
 
     def now():  # seconds since the start
         return time.monotonic() - started  # the station's clock
@@ -443,6 +455,9 @@ def run_station(station, source, sink, ptt, say=print, limit_s=None, stay_on=Fal
         say(f"{now():7.1f}s  {text}")  # with the time
 
     def transmit(tx):  # put one frame on the air
+        while time.monotonic() < free_at[0]:  # the frame just read is still on the air (it was read from its body, before the pattern and header copy at its end), or the other station has not had its moment to switch to receive
+            source.read()  # keep the input from piling up
+            time.sleep(0.02)  # a short nap
         waited = time.monotonic()  # when the wait for a reply slot began
         while time.monotonic() - waited < tx.delay:  # an answer waits for its slot
             source.read()  # keep the input from piling up
@@ -476,6 +491,7 @@ def run_station(station, source, sink, ptt, say=print, limit_s=None, stay_on=Fal
         if isinstance(gaps, int) and getattr(source, "gaps", 0) > gaps and logging:  # the sound card delivered less audio than time passed during this transmission
             signal_log.note("input timeline made good after transmitting", seconds=round(source.last_gap_s, 3), total_s=round(source.gap_s, 3))  # kept in the signal log, to show how much each transmission loses
         listener.clear()  # and forget it
+        arriving[0] = 0.0  # whatever was arriving before this transmission is no longer followed
         bursts.arm(tx, since_end)  # an acknowledgment burst may follow: keep what came since the audio ended and what comes next (since 0.43; since 0.44R2 from the audio's end)
         if watch is not None:  # listening before transmitting
             watch.clear()  # what was heard just before this transmission is not "now" any more
@@ -483,7 +499,9 @@ def run_station(station, source, sink, ptt, say=print, limit_s=None, stay_on=Fal
     stamp(f"{station.call} on the air as {station.role or 'broadcaster'}")  # opening line (a station with no role is only sending a broadcast)
     while (limit_s is None or now() < limit_s) and not (should_stop and should_stop()):  # until the time limit, or until told to stop
         for heard in feed_from(listener, source, watch, bursts):  # every frame that has completed
-            result = heard.result if heard.result.ok and heard.result.frame_type == FRAME_TYPE_LONG else station.hear(heard.audio, heard.result, heard.start)  # the continuous receiver's report, taken as read when it decoded (since 0.43; before, the clip was decoded again from scratch, without the help the continuous receiver gives weak control frames); a failed message frame is combined with its retry; a long beacon is already decoded, perhaps from several copies added together
+            ends = time.monotonic() + getattr(heard, "remaining", 0) / FS  # when the frame is off the air: now, unless it was read from its body with its end still arriving (since 0.46R1)
+            free_at[0] = max(free_at[0], ends)  # nothing of this station's goes out over the rest of it
+            result =heard.result if heard.result.ok and heard.result.frame_type == FRAME_TYPE_LONG else station.hear(heard.audio, heard.result, heard.start)  # the continuous receiver's report, taken as read when it decoded (since 0.43; before, the clip was decoded again from scratch, without the help the continuous receiver gives weak control frames); a failed message frame is combined with its retry; a long beacon is already decoded, perhaps from several copies added together
             if getattr(heard.result, "power_steps", None) is not None and getattr(result, "power_steps", None) is None:  # the listener read power steps before this beacon (since 0.38)
                 result.power_steps = heard.result.power_steps  # kept with the station's report
             if logging:  # a signal log is kept
@@ -504,9 +522,9 @@ def run_station(station, source, sink, ptt, say=print, limit_s=None, stay_on=Fal
                 reported[0] = (now() - got[2], got[0], got[1])  # the latest, dated when the partner made the measurement rather than when the frame arrived (since 0.44)
             if result.ok and bursts.waiting and (getattr(result, "link", -1) == station.link or (result.origin and result.origin == station.partner)):  # the partner's frame was read: the burst wait is over (since 0.43)
                 bursts.disarm()  # a burst found later would be stale
-            reply = station.handle(result, now())  # what the link rules say to do
+            reply = station.handle(result, now() + getattr(heard, "remaining", 0) / FS)  # what the link rules say to do; they are given the time the frame ends, as they always were, so every wait they set still runs from there
             if reply is not None:  # something to send
-                time.sleep(TURNAROUND_S)  # give the other station time to switch to receive
+                free_at[0] = max(free_at[0], ends + TURNAROUND_S)  # give the other station time to switch to receive, counted from the end of its frame (before 0.46R1, from the moment the frame had been read, up to a second later)
                 transmit(reply)  # send it
         found = bursts.check()  # the acknowledgment burst awaited, once enough audio is in (since 0.43)
         if found is None and bursts.miss is not None:  # a burst was awaited and not found: say how close the best fit came (since 0.44R2)
@@ -556,7 +574,7 @@ def run_station(station, source, sink, ptt, say=print, limit_s=None, stay_on=Fal
             elif action is not None and action[0] == "end":  # the calling frequency's limit reached
                 stamp(f"no messages for {IDLE_S / 60:.0f} minutes; ending the contact with {action[1]}")  # tell the operator
                 station.end()  # close it properly, with identification
-        tx = station.poll(now())  # anything to send without having heard something?
+        tx = station.poll(now()) if time.monotonic() >= free_at[0] else None  # anything to send without having heard something? (not asked while the frame just read is still on the air: the link rules have been told it ended, and their clock must not run behind that; since 0.46R1)
         if tx is not None:  # yes
             transmit(tx)  # send it
         weak = traffic_too_weak(station, notes, reported[0], now())  # short frames are not reaching the partner (since 0.43)
@@ -610,6 +628,7 @@ def run_station(station, source, sink, ptt, say=print, limit_s=None, stay_on=Fal
             tuned = wanted  # remember where it is
             source.flush()  # what was received on the old frequency no longer matters
             listener.clear()  # so forget it
+            arriving[0] = 0.0  # nothing is known to be arriving on the new frequency
             bursts.disarm()  # and no burst is awaited there
             if watch is not None:  # listening before transmitting
                 watch.reset()  # a new frequency: its noise and its users are not known yet

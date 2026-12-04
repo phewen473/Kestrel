@@ -1244,6 +1244,7 @@ struct Pending {  /* one candidate being followed (a dict in the Python referenc
     bool has_header = false;  /* the header has been read */
     uint8_t header[24] = {0};  /* and its bits */
     int how = 0;  /* which copy gave it (1 first, 2 both, 3 second) */
+    bool early = false;  /* its body has been offered for decoding before the frame's end arrived (since interface 23) */
 };  /* end of Pending */
 
 }  /* end of the listener's private parts */
@@ -1260,6 +1261,7 @@ struct KesListener {  /* one continuous receiver */
     long long total = 0;  /* the number the next sample fed will get, when the caller does not say */
     size_t fresh = 0, unsearched = 0, unsearched_long = 0;  /* samples since the last search, and not yet searched for the patterns */
     long searches = 0;  /* searches so far */
+    long long wake = -1;  /* a search is due as soon as the stream reaches this sample, whatever the step: a frame whose header is read can then be decoded (-1: none waiting; since interface 23) */
     std::vector<Pending> pending;  /* candidates being followed */
     long next_id = 1;  /* the number the next candidate gets */
     std::vector<long> order;  /* this search's candidates, strongest first */
@@ -1473,6 +1475,7 @@ KES_API void kes_listener_clear(KesListener *h) {  /* listener.py clear: forget 
     h->fresh = 0;  /* nothing new */
     h->pending.clear();  /* no candidates */
     h->unsearched = h->unsearched_long = 0;  /* and nothing to search */
+    h->wake = -1;  /* and no frame waited for */
     h->order.clear();  /* no search under way */
     h->cursor = 0;  /* likewise */
 }  /* end of kes_listener_clear */
@@ -1493,9 +1496,11 @@ KES_API int kes_listener_feed(KesListener *h, const double *samples, size_t n, l
     h->fresh += n;  /* new audio */
     h->unsearched += n;  /* not yet searched */
     h->unsearched_long += n;  /* nor for the long pattern */
-    if (h->fresh < h->step()) {  /* not enough to be worth a search */
+    bool woken = h->wake >= 0 && h->total >= h->wake;  /* a frame whose header is read has now arrived far enough to decode (since interface 23) */
+    if (h->fresh < h->step() && !woken) {  /* not enough to be worth a search, and nothing waited for */
         return 0;  /* nothing yet */
     }  /* end of the test */
+    h->wake = -1;  /* the search that follows sets it again if a frame is still arriving */
     h->fresh = 0;  /* start counting again */
     return 1;  /* a search is due */
 }  /* end of kes_listener_feed */
@@ -1633,6 +1638,21 @@ KES_API int kes_listener_next(KesListener *h, double *ev) {  /* listener.py _sea
         }  /* end of the test */
         long end = begins + (2 * pattern_tones + 2 * header_once + body) * samples;  /* where its frame ends: the pattern and a header copy at each end, and the body */
         if (end > stored) {  /* still arriving */
+            long body_end = begins + (pattern_tones + header_once + body) * samples;  /* where its body ends: the pattern and header copy that follow repeat what is already known */
+            bool offer = item->how == 1 && !item->early;  /* found from its first pattern, header read from the first copy, and not offered yet */
+            long need = offer ? body_end : end;  /* the store length at which there is something to do */
+            if (offer && body_end <= stored) {  /* the whole body is here: let the caller try it now, without waiting for the frame's end (since interface 23) */
+                item->early = true;  /* offered once; the candidate stays, and comes again as event 1 when the frame has all arrived */
+                ev[0] = 4; ev[1] = pat.number; ev[2] = static_cast<double>(start); ev[3] = found_start; ev[4] = item->offset; ev[5] = item->quality; ev[6] = static_cast<double>(end);  /* "a body to decode early" */
+                ev[8] = static_cast<double>(begins);  /* where its frame begins */
+                return 4;  /* the caller decodes it if it can */
+            }  /* end of the early offer */
+            if (need > stored) {  /* more audio is needed */
+                long long at = h->number(need - 1) + 1;  /* the stream sample that completes it */
+                if (h->wake < 0 || at < h->wake) {  /* sooner than anything else waited for */
+                    h->wake = at;  /* search again then */
+                }  /* end of the test */
+            }  /* end of the wake */
             continue;  /* wait for the rest */
         }  /* end of the test */
         double offset = item->offset, quality = item->quality;  /* its readings */

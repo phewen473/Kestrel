@@ -42,6 +42,28 @@ def test_station_holds_a_beacon_while_the_frequency_is_in_use():  # the link rul
     assert any("frequency clear" in line for line in station.log)  # and the log says so
 
 
+def test_the_second_beacon_waits_while_the_frequency_is_in_use():  # a late call must not be transmitted over
+    from link.station import CompiledStation, PythonStation  # the two kinds of station
+    from modem import native  # is the compiled library there?
+
+    for make in [PythonStation] + ([CompiledStation] if native.available() else []):  # the same rule in both
+        in_use = [False]  # whether the frequency is in use
+        station = make("Q1AAAA", "EM93")  # a station
+        station.listen()  # listening
+        station.busy = lambda level: in_use[0]  # its listen-first check
+        station.beacon_once()  # the operator asks for a beacon
+        first = station.poll(0.0)  # the L2 beacon
+        assert first is not None and first.kind == "beacon" and first.level == 2, make.__name__  # sent
+        in_use[0] = True  # a station begins a late call as the reply window closes
+        late = station.deadline + 1.0  # after the window
+        assert station.poll(late) is None and station.poll(late + 5.0) is None, make.__name__  # the L0 beacon is held back
+        assert station.pending == "answer", make.__name__  # and the window stays open for the call
+        assert any("frequency in use" in line for line in station.log), make.__name__  # the operator is told why
+        in_use[0] = False  # nothing came of it
+        second = station.poll(late + 6.0)  # the next look
+        assert second is not None and second.kind == "beacon" and second.level == 0, make.__name__  # the L0 beacon goes
+
+
 def test_replies_are_never_held():  # an answer in its reply slot must go on time
     from link import Station  # the link rules
     from modem import build_beacon, receive  # a beacon to answer

@@ -36,7 +36,8 @@ def test_listener_finds_each_frame_once_as_audio_arrives():  # the basic job
     assert heard[1].result.text == "First message over a live stream."  # the message text arrived
     again = receive(heard[1].audio)  # the stretch of audio handed over with the message
     assert again.ok and again.text == heard[1].result.text  # holds the whole frame, so a station can decode it again itself
-    assert abs(len(heard[1].audio) - frame_samples(heard[1].result) - FS) <= 2  # the frame plus half a second either side
+    whole = frame_samples(heard[1].result) + FS if heard[1].remaining == 0 else frame_samples(heard[1].result) - heard[1].remaining + FS // 2  # the frame plus half a second either side; or, read from its body with its end still arriving (since 0.46R1), half a second before it and as much of it as had come
+    assert abs(len(heard[1].audio) - whole) <= 2  # exactly that stretch
 
 
 def test_listener_stays_quiet_on_noise_and_on_half_a_frame():  # two things it must not do

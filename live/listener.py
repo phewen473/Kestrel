@@ -77,6 +77,7 @@ class Heard:  # one frame taken out of the stream
     audio: np.ndarray  # the frame's audio, with a little either side
     audio_sample: int = -1  # the stream's number for the first sample of `audio`
     start: float = -1.0  # where the frame begins in `audio`, in samples (since 0.43): the station reads a failed frame again there, with its retry added, without searching for it afresh
+    remaining: int = 0  # samples of the frame still to arrive when it was handed over (since 0.46R1): a frame is read as soon as its body is in, while the pattern and header copy at its end are still on the air, and nothing may be sent until they have passed
 
 
 _POOL = []  # the worker threads that search the patterns side by side (made on first use, kept for the life of the program)
@@ -157,6 +158,21 @@ class Listener:  # the continuous receiver
         self.known_offsets = []  # (stream sample, frequency offset) of frames read on their own lately: where real stations' signals arrive (since 0.44)
         self.doubtful = []  # long beacons read by adding copies together but not accepted (see _doubtful), for tests and the curious (since 0.44)
         self.on_doubt = None  # if set, called with the receiver's report of each such long beacon (since 0.44)
+        self.wake = None  # the Python search: the stream sample at which a frame being followed can be decoded, so a search is made then whatever the step (since 0.46R1; the compiled listener keeps its own)
+        self.early = []  # (level, stream sample where the frame begins) of frames read and handed over before their end arrived: when the end is here they are only cut out (since 0.46R1)
+
+    def _note_early(self, level, begins):  # a frame was handed over before its end arrived
+        """Remember the frame at `level` beginning at store position `begins`, and forget those long gone from the store."""
+        self.early = [(lv, sample) for lv, sample in self.early if self.total - sample <= 2 * self.window] + [(level, self._number(begins))]  # kept by its place in the stream
+
+    def _was_early(self, level, begins):  # was this frame handed over already, from its body alone?
+        """Return True (once) when the frame at `level` beginning at store position `begins` was handed over before its end arrived."""
+        here, tone = self._number(begins), LEVELS[level].samples  # its place in the stream, and its tone length
+        for entry in self.early:  # each one remembered
+            if entry[0] == level and abs(entry[1] - here) < tone:  # this frame (found from either of its patterns)
+                self.early.remove(entry)  # asked once
+                return True  # yes
+        return False  # no
 
     def clear(self):  # forget everything heard so far
         """Empty the store (used after transmitting, so the station does not decode itself)."""
@@ -164,6 +180,7 @@ class Listener:  # the continuous receiver
         self.index = np.zeros(0, dtype=np.int64)  # and no numbers for it
         self.fresh = 0  # nothing new
         self.pending, self.unsearched, self.unsearched_long = [], 0, 0  # no candidates, and nothing to search
+        self.wake = None  # and no frame waited for
         if self.core is not None:  # the compiled listener keeps its own
             self.core.clear()  # emptied too
 
@@ -197,8 +214,10 @@ class Listener:  # the continuous receiver
         self.fresh += len(samples)  # count the new audio
         self.unsearched += len(samples)  # not yet searched for patterns
         self.unsearched_long += len(samples)  # nor for the long beacon's
-        if self.fresh < self.step:  # not enough new audio to be worth a search
+        woken = self.wake is not None and self.total >= self.wake  # a frame whose header is read has now arrived far enough to decode (since 0.46R1)
+        if self.fresh < self.step and not woken:  # not enough new audio to be worth a search, and nothing waited for
             return []  # nothing yet
+        self.wake = None  # the search that follows sets it again if a frame is still arriving
         self.fresh = 0  # start counting again
         found = []  # frames found in this search
         for _ in range(4):  # a search can turn up more than one frame; four is plenty
@@ -471,8 +490,26 @@ class Listener:  # the continuous receiver
                 continue  # next candidate
             end = begins + (FRAME_TONES + body) * spec.samples  # where its frame ends
             if end > len(self.store):  # still arriving
+                body_end = begins + (PREAMBLE_TONES + HEADER_SYMBOLS_ONCE + body) * spec.samples  # where its body ends: the pattern and header copy that follow repeat what is already known
+                offer = how == "first" and not item.get("early")  # found from its first pattern, header read from the first copy, and not tried yet
+                need = body_end if offer else end  # the store length at which there is something to do
+                if offer and body_end <= len(self.store):  # the whole body is here: try it now, without waiting for the frame's end (since 0.46R1)
+                    item["early"] = True  # tried once; the candidate stays, and is looked at again when the frame has all arrived
+                    attempt = receive(x, blank=False, notch=False, trace=trace, candidates=[(found, spec)], hints=self._hints(begins))  # read the frame from what has arrived
+                    if attempt.ok:  # it decoded
+                        self._note_outcome(attempt, begins)  # for the frame strip
+                        self._note_early(item["level"], begins)  # when its end arrives it is only cut out
+                        result, heard = attempt, self._take(attempt, begins, end, cut=False)  # hand it over now
+                        break  # one frame per search
+                    continue  # not readable yet: it is read again, with its second header copy, when the frame's end is here
+                if need > len(self.store):  # more audio is needed
+                    at = self._number(need - 1) + 1  # the stream sample that completes it
+                    self.wake = at if self.wake is None else min(self.wake, at)  # search again then
                 continue  # wait for the rest
             self.pending.remove(item)  # decoded once only
+            if self._was_early(item["level"], begins):  # read and handed over already, from its body alone (since 0.46R1)
+                self._cut(begins, end)  # cut it out so it is not found again
+                continue  # next candidate
             attempt = receive(x, blank=False, notch=False, trace=trace, candidates=[(found, spec)], hints=self._hints(begins))  # read the whole frame (already blanked and notched), with help for a weak control frame
             self._remember_failure(attempt, begins)  # a control frame that failed is kept, to add to its next copy
             self._note_outcome(attempt, begins)  # what became of it, for the frame strip (since 0.37), placed where the frame begins whichever pattern it was found by
@@ -535,6 +572,17 @@ class Listener:  # the continuous receiver
             end = int(ev[6])  # where it ends
             begins = int(ev[8])  # where it begins: at the pattern found, or a body earlier when that is the pattern at its end (since 0.43)
             found = {"start": found_start, "offset_hz": offset, "quality": quality}  # the pattern, in the form the receiver takes
+            if kind == 4:  # its body has all arrived, though its end has not: try it now (since 0.46R1)
+                attempt = receive(x, blank=False, notch=False, trace=trace, candidates=[(found, spec)], hints=self._hints(begins))  # read the frame from what has arrived
+                if attempt.ok:  # it decoded
+                    self._note_outcome(attempt, begins)  # for the frame strip
+                    self._note_early(level, begins)  # when its end arrives it is only cut out
+                    result, heard = attempt, self._take(attempt, begins, end, cut=False)  # hand it over now
+                    break  # one frame per search
+                continue  # not readable yet: the library offers it again when the frame's end is here
+            if self._was_early(level, begins):  # read and handed over already, from its body alone (since 0.46R1)
+                self._cut(begins, end)  # cut it out so it is not found again
+                continue  # next candidate
             attempt = receive(x, blank=False, notch=False, trace=trace, candidates=[(found, spec)], hints=self._hints(begins))  # read the whole frame (already blanked and notched), with help for a weak control frame
             self._remember_failure(attempt, begins)  # a control frame that failed is kept, to add to its next copy
             self._note_outcome(attempt, begins)  # what became of it, for the frame strip (since 0.37), placed where the frame begins whichever pattern it was found by
@@ -605,7 +653,7 @@ class Listener:  # the continuous receiver
         self.priors.append(Prior(attempt.frame_type, attempt.body_llrs, float(attempt.offset_hz), here))  # kept
         self.priors = self.priors[-PRIOR_MOST:]  # only the most recent
 
-    def _take(self, result, start, end):  # hand a frame over (and cut it out of the store if it decoded)
+    def _take(self, result, start, end, cut=True):  # hand a frame over (and cut it out of the store if it decoded, unless its end is still arriving: `cut` False)
         """Return a Heard for the frame from store position `start` to `end`.
 
         A frame that decoded is cut out of the store, so it is not found again.
@@ -625,9 +673,10 @@ class Listener:  # the continuous receiver
         kept_from = max(start - pad, 0)  # the store position of its first sample
         first = self._number(kept_from)  # the stream's number for that sample
         fine = float(result.start) if abs(float(result.start) - start) < 2 else float(start)  # where the receiver placed the frame, to a part of a sample (the whole-sample position if its report says otherwise)
-        if result.ok:  # decoded
+        remaining = max(0, int(end) - self._size())  # how much of the frame has yet to arrive (none, unless it was read from its body alone)
+        if result.ok and cut:  # decoded, and all here
             self._cut(start, end)  # cut the frame out so it is not found again
-        return Heard(result, audio, first, fine - kept_from)  # hand it over, with where the frame begins in its audio (since 0.43)
+        return Heard(result, audio, first, fine - kept_from, remaining)  # hand it over, with where the frame begins in its audio (since 0.43) and how much of it is still on the air (since 0.46R1)
 
     # ---- the whole-store search (before 0.31; kept as the reference) ----
 

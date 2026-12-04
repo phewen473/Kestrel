@@ -1158,6 +1158,9 @@ class PythonStation:  # the link rules for one station, in Python (the reference
             self.wide = len(self.candidates) > 1  # several stations are waiting: keep the window wide for the next call
             self._say(now, f"{len(self.candidates)} answer(s) in the window; choosing {best.origin}")  # explain
             return self._lock_with(best, now)  # lock with it
+        if waited_for == "answer" and (self.beacon_sent_at > 0 or self.beacons < BEACON_TRIES) and self._hold(now, "beacon", 0):  # another beacon would follow, but the frequency is in use: perhaps a station is calling late (the operator's Respond), and the beacon would go out over it
+            self.pending = waited_for  # keep the reply window open, so that a call read meanwhile is taken as the answer; looked at again at the next poll
+            return None  # nothing sent until the frequency is clear (spec Section 6.14)
         if waited_for == "answer" and self.beacon_sent_at > 0:  # nobody answered the faster beacon: perhaps the path is too weak for it
             self.callup, self.beacons = 0, self.beacons - 1  # call again at once at L0; the faster try does not count against the tries
             self._say(now, f"no answer at L{self.beacon_sent_at}; calling again at L0")  # explain
