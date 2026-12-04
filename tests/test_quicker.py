@@ -117,7 +117,8 @@ def test_stations_acknowledge_fast_when_asked_for_a_fast_level():  # who sends w
             s.tx_level = level  # asked for it
             tx = s._ack(1.0, 9, 0, ACK_OK, "ack")  # acknowledge a message frame
             assert tx.note.startswith("fast burst" if fast else "burst") and abs(tx.seconds - (2.16 if fast else 9.6)) < 1e-9 and tx.level == (B.FAST_LEVEL if fast else 0), (make.__name__, level, tx.note)  # the right burst
-    s = PythonStation("Q1AAAA", "EM92")  # the reference station
-    s.link, s.want, s.tx_level = 5, 2, 4  # asked for L4
-    tx = s._ack(1.0, 0, 1, ACK_LINK, "confirm", burst=True)  # a lock confirmation
-    assert tx.note.startswith("burst") and abs(tx.seconds - 9.6) < 1e-9  # slow all the same
+    for level, fast in ((4, True), (3, True), (2, False), (0, False)):  # a lock confirmation follows the same rule (since 0.46R1; always slow before)
+        s = PythonStation("Q1AAAA", "EM92")  # the reference station
+        s.link, s.want, s.tx_level = 5, 2, level  # asked for that level by the answer just read
+        tx = s._ack(1.0, 0, 1, ACK_LINK, "confirm", burst=True)  # a lock confirmation
+        assert tx.note.startswith("fast burst" if fast else "burst") and abs(tx.seconds - (2.16 if fast else 9.6)) < 1e-9, (level, tx.note)  # 2.16 s on a good path, 9.6 s otherwise

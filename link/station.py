@@ -62,7 +62,7 @@ LOCKED_STATES = ("LOCKED", "DEGRADED", "REACQUIRE")  # the states in which the s
 
 def reply_slot(level):  # how long one reply slot lasts after a beacon at a given level
     """Return the length in seconds of a reply slot after a beacon sent at `level`: an answer at that level plus a short gap."""
-    return control_seconds(FRAME_TYPE_ANSWER, level) + REPLY_SLOT_GAP_S  # 49.6 s after an L0 beacon, 13.0 s after an L2 beacon (since 0.43)
+    return control_seconds(FRAME_TYPE_ANSWER, level) + REPLY_SLOT_GAP_S  # 52.4 s after an L0 beacon, 13.7 s after an L2 beacon (since 0.45)
 
 
 @dataclass  # a plain record
@@ -448,7 +448,7 @@ class PythonStation:  # the link rules for one station, in Python (the reference
     def _ack(self, now, msg_id, part, status, kind, expects=None, reply_s=0.0, burst=False):  # prepare an acknowledgment
         """Return an acknowledgment: a burst (modem/burst.py) when `burst` is set (a lock confirmation the partner awaits as one) or when it answers a message frame and this station's last full report is recent (REPORT_EVERY_S); otherwise an acknowledgment frame, which carries the full report."""
         if self.bursts and (burst or (status in (ACK_OK, ACK_RESEND) and now - self.report_at < REPORT_EVERY_S)):  # a burst will do (since 0.43); "already have it" always goes as a frame (since 0.44R2): the partner sent the message again, so it missed the earlier acknowledgment, burst or not
-            fast = status != ACK_LINK and self.tx_level >= FAST_FROM  # a message's acknowledgment goes as a fast burst when the partner has asked this station for L3 or L4: it reads this station well (since 0.46); a lock confirmation is always a slow one
+            fast = self.tx_level >= FAST_FROM  # a fast burst when the partner has asked this station for L3 or L4: it reads this station well (a message's acknowledgment since 0.46; a lock confirmation too since 0.46R1, 2.16 s where it took 9.6: the station awaiting it has listened for both kinds since 0.46)
             audio = build_burst(BurstSays(self.link, msg_id, part, status, self.want), fast)  # 24 tones fixed by everything it says
             return self._send(now, audio, kind, FAST_LEVEL if fast else 0, expects, reply_s, f"{'fast ' if fast else ''}burst, wants L{self.want}")  # L0 tones, or the fast burst's
         self.report_at = now  # a full report goes out

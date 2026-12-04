@@ -1043,7 +1043,7 @@ struct KesStation {  /* its state and rules */
 
     Json ack(double now, long msg_id, long part, long status, const char *kind, const Json &expects = Json(), double reply_s = 0.0, bool burst = false) {  /* an acknowledgment: a burst, or a frame with the full report */
         if (bursts && (burst || ((status == kAckOk || status == kAckResend) && now - report_at < kReportEvery))) {  /* a burst will do (since 0.43); "already have it" always a frame (since 0.44R2): the partner missed the earlier acknowledgment */
-            bool fast = status != kAckLink && tx_level >= kFastFrom;  /* a message's acknowledgment goes as a fast burst when the partner reads this station well (since 0.46); a lock confirmation never */
+            bool fast = tx_level >= kFastFrom;  /* a fast burst when the partner reads this station well (a message's acknowledgment since 0.46; a lock confirmation too since 0.46R1) */
             Json b = burst_says(msg_id, part, status, want);  /* what it says */
             b["type"] = "burst";  /* an acknowledgment burst */
             b["fast"] = Json(fast);  /* which kind */
