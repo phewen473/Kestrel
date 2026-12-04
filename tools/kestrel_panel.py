@@ -105,6 +105,7 @@ EXPECT_MOST = 8  # at most this many expected callsigns are tried when a weak co
 START_NAMES = {"listen": "Listen", "monitor": "Monitor (receive only)", "off": "Nothing (start switched off)"}  # what the panel does when it opens
 ANSWER_NAMES = {False: "Just listen: show me beacons and calls; I choose whether to respond", True: "Answer every beacon and call automatically"}  # whether Listen transmits by itself
 CALLING_KEEP_S = 300.0  # a station that beaconed stays highlighted in the Stations heard list this long
+RESPOND_ARMED_S = 5.0  # Respond pressed while a beacon is arriving stays in force this long past the beacon's end, in case the beacon is read late (since 0.46R1)
 LOG_NAMES = {"basic": "Basic: messages and contacts", "advanced": "Advanced: adds signal readings, power, stations heard, beacons", "verbose": "Verbose: everything, every frame and meter"}  # logging levels, as the operator sees them
 SIGNAL_NAMES = {"off": "Off", "on": "On: text only (a few MB a day)",  # the signal log, as the operator sees it (continued)
                 "clips": f"On, with each frame's audio (clips kept {KEEP_DAYS} days, at most {CLIPS_MAX_MB} MB)"}  # (continued)
@@ -542,6 +543,7 @@ class Panel:  # the control panel window
         self.rx_level = None  # Windows' level control for the receive audio device, when it can be had
         self.windows = {}  # windows of which only one may be open (stations heard, telemetry, settings), by name
         self.availability = {}  # callsign -> (True if it said it is available, when it said so), from beacons and "not available" replies
+        self.respond_armed = 0.0  # until this moment (time.time) the next beacon read is answered at once: Respond was pressed while it was arriving (since 0.46R1)
         self.calling = {}  # stations heard beaconing recently, for the Stations calling window: callsign -> {grid, snr, when, fields}
         self.base_khz = 0.0  # the calling frequency chosen, in kHz (kept here so the station thread need not read the window)
         self.level_check = 0.0  # when Windows' receive level was last read back
@@ -2525,6 +2527,7 @@ class Panel:  # the control panel window
                     self.beacon_heard(call, grid, snr, dict(fields))  # show it to the operator (nobody answers a long beacon by itself)
             if kind == "beacon" and call != self.settings["call"] and fields.get("listening", True):  # a station calling for a partner
                 self.beacon_heard(call, grid, snr, fields)  # offer it to the operator
+                self.respond_when_read(call)  # or answer it now, if the operator pressed Respond while it was arriving (since 0.46R1)
             elif kind == "answer" and fields.get("directed") and fields.get("dest") == self.settings["call"].strip().upper():  # a station calling this one by name
                 self.beacon_heard(call, grid, snr, dict(fields, you=True))  # offer it to the operator too, marked as a call to this station
             if kind == "mail notice":  # a station says whom it holds mail for
@@ -2928,6 +2931,7 @@ class Panel:  # the control panel window
     def stop_calling(self):  # Esc, the Stop calling button: stop what this station started that has not made a contact
         """Stop a directed call (Respond, Call station), a beacon round, a long beacon or waiting broadcasts, cutting such a transmission short on the air. A contact in progress is left to End contact."""
         self.cancel_calls()  # calls still waiting for the station to be free
+        self.respond_armed = 0.0  # and a Respond waiting for the beacon now arriving (since 0.46R1)
         if self.beacon_wanted:  # the repeating beacon is on
             self.beacon_var.set(False)  # its button comes out
             self.beacon_off("repeating beacon stopped by the operator")  # and it stops
@@ -3468,7 +3472,26 @@ class Panel:  # the control panel window
             return  # nothing to do
         self.heard_window(self.stations.set(rows[0], "who"))  # its receptions in the last 48 hours
 
+    def respond_when_read(self, call):  # a beacon has been read: was Respond pressed while it was arriving? (since 0.46R1)
+        """Call `call` if the operator pressed Respond while its beacon was still arriving; return True when the call was started."""
+        armed, self.respond_armed = self.respond_armed, 0.0  # asked once
+        if time.time() >= armed:  # not armed, or the beacon it was armed for never read
+            return False  # nothing to do
+        self.to.set(call)  # into the To box
+        self.calling.pop(call, None)  # it is being dealt with
+        for row in self.stations.get_children():  # its row in Stations heard, if it has one yet
+            if self.stations.set(row, "who") == call:  # this one
+                self.stations.item(row, tags=())  # no longer highlighted as calling
+        self.say(f"responding to {call}, as asked while its beacon was arriving")  # tell the operator
+        self.call_to()  # call it by name; the call goes out as soon as its beacon has ended
+        return True  # started
+
     def respond(self):  # Respond: call the station selected in the Stations heard list
+        coming = self.frames.arriving()  # a frame arriving now, its header read (since 0.46R1)
+        if coming is not None and coming[0] == FRAME_TYPE_BEACON and self.mode == "listen":  # a beacon, not yet read: its sender is not in the list, and the time to answer it is short
+            self.respond_armed = time.time() + coming[1] + RESPOND_ARMED_S  # until a little after it should have been read
+            self.say(f"Respond: the beacon now arriving ({coming[1]:.0f} s left) will be answered as soon as it has been read (Esc cancels)")  # tell the operator
+            return  # the call is made when the beacon is read (see respond_when_read)
         rows = self.stations.selection()  # the selected row
         if not rows:  # nothing selected
             messagebox.showinfo("Kestrel", "Select a station in the Stations heard list first (Ctrl+G, then the arrow keys).", parent=self.root)  # say how

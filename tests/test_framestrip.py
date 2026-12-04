@@ -69,6 +69,24 @@ def finished(stream, part, parts, ok, reason=""):  # a progress report with one 
     return {"now": stream, "frames": [], "outcomes": [{"stream": stream, "ok": ok, "reason": reason, "level": 2, "frame_type": 0, "part": part, "parts": parts, "snr_db": 5.0, "header_copy": "first"}]}  # the outcome
 
 
+def test_strip_says_what_is_arriving_and_for_how_long():  # for Respond pressed while a beacon is arriving (since 0.46R1)
+    clock = Clock()  # time stands still unless moved
+    strip = FrameStrip(clock=clock)  # the strip
+    assert strip.arriving() is None  # nothing yet
+    strip.update(arriving(100000, 0, 1, 2.0, header=False))  # a pattern, no header yet
+    assert strip.arriving() is None  # its type and length are not known
+    strip.update(arriving(100000, 0, 1, 20.0))  # the header read, 20 of 47 seconds in
+    kind, left = strip.arriving()  # what is arriving
+    assert kind == 0 and abs(left - 27.0) < 0.01  # a message frame with 27 seconds to go
+    clock.t = 5.0  # five seconds later, with no new report
+    assert abs(strip.arriving()[1] - 22.0) < 0.01  # the time left runs down by the clock
+    strip.update(finished(100000, 0, 1, True))  # read
+    assert strip.arriving() is None  # no longer arriving
+    strip.update(arriving(900000, 0, 1, 46.0))  # another, nearly over
+    clock.t = 7.0  # two seconds later
+    assert strip.arriving() is None  # it has ended
+
+
 def test_strip_stages_and_parts():  # arriving, received, failed, missing, complete
     clock = Clock()  # time stands still unless moved
     strip = FrameStrip(clock=clock)  # the strip

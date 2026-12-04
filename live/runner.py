@@ -500,7 +500,7 @@ def run_station(station, source, sink, ptt, say=print, limit_s=None, stay_on=Fal
     while (limit_s is None or now() < limit_s) and not (should_stop and should_stop()):  # until the time limit, or until told to stop
         for heard in feed_from(listener, source, watch, bursts):  # every frame that has completed
             ends = time.monotonic() + getattr(heard, "remaining", 0) / FS  # when the frame is off the air: now, unless it was read from its body with its end still arriving (since 0.46R1)
-            free_at[0] = max(free_at[0], ends)  # nothing of this station's goes out over the rest of it
+            free_at[0] = max(free_at[0], ends + TURNAROUND_S)  # nothing of this station's goes out over the rest of it, nor before its sender has had its moment to switch to receive (a call made the instant a beacon ends would lose its beginning)
             result =heard.result if heard.result.ok and heard.result.frame_type == FRAME_TYPE_LONG else station.hear(heard.audio, heard.result, heard.start)  # the continuous receiver's report, taken as read when it decoded (since 0.43; before, the clip was decoded again from scratch, without the help the continuous receiver gives weak control frames); a failed message frame is combined with its retry; a long beacon is already decoded, perhaps from several copies added together
             if getattr(heard.result, "power_steps", None) is not None and getattr(result, "power_steps", None) is None:  # the listener read power steps before this beacon (since 0.38)
                 result.power_steps = heard.result.power_steps  # kept with the station's report

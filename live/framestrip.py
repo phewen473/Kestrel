@@ -80,6 +80,15 @@ class FrameStrip:  # what the strip shows
             self.frame.update(level=chosen["level"], long=chosen["long"], offset_hz=chosen["offset_hz"], tone_s=chosen["tone_s"], total_s=chosen["total_s"],  # (continued)
                               header=chosen["header"], tried=chosen["tried"], clarity=list(chosen["clarity"]), arrived_s=chosen["arrived_s"], at=now)  # brought up to date
 
+    def arriving(self):  # the frame arriving now, for whoever wants to act when it ends (since 0.46R1)
+        """Return (frame type, seconds until the frame ends) for the frame shown, when its header has been read and it has neither finished nor ended; otherwise None."""
+        with self.lock:  # one thread at a time
+            frame = self.frame  # the frame shown
+            if frame is None or frame["outcome"] is not None or frame["header"] is None or not frame["total_s"]:  # nothing arriving, already read, or its length not known yet
+                return None  # nothing to say
+            left = frame["total_s"] - frame["arrived_s"] - (self.clock() - frame["at"])  # what remained at the last report, less the time since
+            return (int(frame["header"]["frame_type"]), left) if left > 0 else None  # its type and the time left, while it lasts
+
     def station_result(self, result):  # the station's own decode of a frame (it may add an earlier copy, so it can pass where the listener's try failed)
         """Take the station's report on a frame: a decode that passed corrects a failed frame shown, and names the message's sender."""
         if result is None or not getattr(result, "ok", False):  # nothing better than what is shown
