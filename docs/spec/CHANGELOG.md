@@ -1,5 +1,17 @@
 # Kestrel specification changelog
 
+## 0.46R1 (draft) - December 4, 2026
+
+Changes to the reference program, and one change on the air that 0.46 stations already understand. 0.46R1 works with 0.46; the signal version stays 0.46. Not yet tried on the air.
+
+- **Frames read as soon as their body is in.** Every frame ends with its pattern and a second header copy (24 tones: 9.6 s at L0, 2.2 s at L2). A frame found from its first pattern, its header read from the first copy, is now decoded when its body has arrived, without waiting for that tail (live/listener.py, compiled library interface 23). If the early try fails, the frame is read again, as before, when all of it is in. It is handed over once only.
+- **Replies timed from the frame's true end.** A reply goes out one second after the frame it answers has ended. Before, the second was counted from the moment the frame had been read, up to a second later; nothing is ever sent over the rest of a frame that was read early.
+- **A beacon waits while a frame is arriving.** The beacon that follows an unanswered one is held while the frequency is in use, and while a Kestrel frame whose header has been read is still arriving, however weak it is: a station calling late is no longer transmitted over (Section 6.14). A header that gives its frame a length no frame is sent with (more than 92 s) is taken for a chance reading of noise and is not waited for.
+- **The receiver keeps listening** while an answer waits for its reply slot (frames read then are shown and logged, not acted on), and from the moment this station's own audio ends, so the start of a prompt reply is not lost.
+- **Respond while a beacon is arriving** (panel): the beacon is answered as soon as it has been read, the call going out once the beacon has ended and its sender has switched to receive. Esc cancels.
+- **Lock confirmation as a fast burst (Section 5.11).** When the answer or call just read asked the confirming station for L3 or L4, the lock is confirmed with the 2.16 s burst, not the 9.6 s one. A 0.46 station awaiting a confirmation already listens for both kinds.
+- **Reply-slot lengths** in Section 6.2 brought up to 0.45's longer answer: 52.4 s after an L0 beacon, 13.7 s after L2.
+
 ## 0.46 (draft) - November 30, 2026
 
 Signal change for quicker exchanges between two stations. A station running 0.45 or earlier cannot read a short frame or recognize a fast burst; both stations of a contact must run 0.46. Not yet tried on the air.

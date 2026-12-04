@@ -61,3 +61,19 @@ def test_a_frame_after_an_early_one_is_still_read(compiled):  # the cut made whe
     for at in range(0, len(audio), FS // 10):  # the stream, as it arrives
         calls += [heard.result.origin for heard in listener.feed(audio[at:at + FS // 10]) if heard.result.ok]  # each frame read
     assert calls == ["Q2BB", "Q3CCC"]  # both, once each, in order
+
+
+def _report(*frames):  # a listener's progress report
+    """Return a progress report with one frame per (seconds in all, seconds arrived, header read?) given."""
+    return {"frames": [{"header": {"frame_type": 2} if read else None, "total_s": total, "arrived_s": arrived} for total, arrived, read in frames]}  # as live/listener.py reports them
+
+
+def test_a_chance_header_is_not_waited_for():  # the hold while a frame arrives has a limit (since 0.46R1)
+    from live.runner import ARRIVING_MOST_S, still_arriving  # how long the frames arriving will take
+
+    assert still_arriving({}) == 0.0  # nothing followed
+    assert still_arriving(_report((50.0, 20.0, False))) == 0.0  # a pattern whose header has not been read: its length is not known
+    assert abs(still_arriving(_report((50.0, 20.0, True))) - 30.0) < 1e-9  # a beacon 20 s into its 50: 30 s to come
+    assert abs(still_arriving(_report((50.0, 20.0, True), (88.0, 10.0, True))) - 78.0) < 1e-9  # two frames: the one that ends last
+    assert 91.0 < ARRIVING_MOST_S < 100.0  # the longest frame there is, and a little over
+    assert still_arriving(_report((267.2, 20.0, True))) == 0.0  # a header claiming a 267 s frame, which no station sends: not waited for

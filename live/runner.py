@@ -18,6 +18,18 @@ from modem.params import CONTROL_BITS, FRAME_TYPE_ACK, FRAME_TYPE_ANSWER, FRAME_
 
 from .burstwatch import BurstWatch  # listening for an acknowledgment burst (since 0.43)
 from modem.params import FS  # sample rate (since 0.44R2)
+from modem.params import AIRTIME_POOR_CAP_S  # the longest a frame may last on the air (since 0.46R1)
+
+ARRIVING_MOST_S = AIRTIME_POOR_CAP_S + 1.0  # a frame said by its header to last longer than any frame is sent is not waited for: its header is a chance reading of noise, or damaged (since 0.46R1)
+
+
+def still_arriving(report):  # how long the frames now arriving will take
+    """Return the seconds until the last Kestrel frame in `report` (a listener's progress report) has all arrived: 0 when none whose header has been read is arriving. A frame whose header gives it a length no frame is sent with is left out."""
+    most = 0.0  # none yet
+    for frame in report.get("frames", ()):  # each frame being followed
+        if frame.get("header") is not None and frame.get("total_s") and frame["total_s"] <= ARRIVING_MOST_S:  # its header has been read, so its length is known, and it is a length a frame can have
+            most = max(most, frame["total_s"] - frame["arrived_s"])  # how much of it is still to come
+    return most  # the longest wait
 from .busy import ChannelWatch, band_of  # listening before transmitting
 from .listener import Listener, likely_kestrel  # the continuous receiver, and its test for a near miss that is likely a real Kestrel frame
 from .notes import note_pieces  # a message cut into long notes (since 0.41)
@@ -405,11 +417,9 @@ def run_station(station, source, sink, ptt, say=print, limit_s=None, stay_on=Fal
     arriving = [0.0]  # the moment (time.monotonic) until which a Kestrel frame whose header has been read is still arriving (since 0.46R1)
 
     def progress(report):  # after every search: the frames arriving now
-        for frame in report.get("frames", ()):  # each frame being followed
-            if frame.get("header") is not None and frame.get("total_s"):  # its header has been read, so its length is known
-                left = frame["total_s"] - frame["arrived_s"]  # how much of it is still to come
-                if left > 0:  # some
-                    arriving[0] = max(arriving[0], time.monotonic() + left)  # the frequency is in use until then, however weak the frame
+        left = still_arriving(report)  # how long the frames whose headers have been read will still take
+        if left > 0:  # some
+            arriving[0] = max(arriving[0], time.monotonic() + left)  # the frequency is in use until then, however weak the frame
         if on_progress is not None:  # the caller shows a frame strip (since 0.37)
             on_progress(report)  # passed on
 
@@ -463,6 +473,7 @@ def run_station(station, source, sink, ptt, say=print, limit_s=None, stay_on=Fal
         while time.monotonic() - waited < tx.delay:  # an answer waits for its slot
             for heard in feed_from(listener, source, watch, bursts):  # the receiver goes on listening through the wait, which can be most of a minute (since 0.46R1; before, this audio was thrown away)
                 heard.late = True  # shown and logged, but not acted on: the answer about to go was decided before it came
+                heard.ends = time.monotonic() + getattr(heard, "remaining", 0) / FS  # when its frame is off the air, worked out now: by the time the main loop takes it up, after this transmission, the count of samples still to come would be long out of date
                 stash.append(heard)  # taken up by the main loop after the transmission
             time.sleep(0.05)  # a short nap
         while now() - last_sent[0] < TURNAROUND_S:  # two of this station's own frames in a row need a clear gap between them
@@ -504,7 +515,7 @@ def run_station(station, source, sink, ptt, say=print, limit_s=None, stay_on=Fal
     while (limit_s is None or now() < limit_s) and not (should_stop and should_stop()):  # until the time limit, or until told to stop
         waiting, stash[:] = list(stash), []  # frames the receiver read while this station waited to transmit, or found in the audio kept from just after a transmission (since 0.46R1)
         for heard in waiting + feed_from(listener, source, watch, bursts):  # every frame that has completed
-            ends =time.monotonic() + getattr(heard, "remaining", 0) / FS  # when the frame is off the air: now, unless it was read from its body with its end still arriving (since 0.46R1)
+            ends = getattr(heard, "ends", 0.0) or time.monotonic() + getattr(heard, "remaining", 0) / FS  # when the frame is off the air (for a frame read during a reply-slot wait: as worked out then): now, unless it was read from its body with its end still arriving (since 0.46R1)
             free_at[0] = max(free_at[0], ends + TURNAROUND_S)  # nothing of this station's goes out over the rest of it, nor before its sender has had its moment to switch to receive (a call made the instant a beacon ends would lose its beginning)
             late = getattr(heard, "late", False)  # read while this station waited for its reply slot: shown and logged, not acted on
             result = heard.result if late or (heard.result.ok and heard.result.frame_type == FRAME_TYPE_LONG) else station.hear(heard.audio, heard.result, heard.start)  # the continuous receiver's report, taken as read when it decoded (since 0.43; before, the clip was decoded again from scratch, without the help the continuous receiver gives weak control frames); a failed message frame is combined with its retry; a long beacon is already decoded, perhaps from several copies added together

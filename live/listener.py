@@ -78,6 +78,8 @@ class Heard:  # one frame taken out of the stream
     audio_sample: int = -1  # the stream's number for the first sample of `audio`
     start: float = -1.0  # where the frame begins in `audio`, in samples (since 0.43): the station reads a failed frame again there, with its retry added, without searching for it afresh
     remaining: int = 0  # samples of the frame still to arrive when it was handed over (since 0.46R1): a frame is read as soon as its body is in, while the pattern and header copy at its end are still on the air, and nothing may be sent until they have passed
+    late: bool = False  # set by the runner on a frame read while this station waited for its reply slot: shown and logged, not acted on (since 0.46R1)
+    ends: float = 0.0  # set by the runner with `late`: the moment (time.monotonic) the frame is off the air, worked out when it was read (0: not set)
 
 
 _POOL = []  # the worker threads that search the patterns side by side (made on first use, kept for the life of the program)
