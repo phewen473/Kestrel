@@ -446,6 +446,7 @@ def run_station(station, source, sink, ptt, say=print, limit_s=None, stay_on=Fal
     gave_up = [None]  # a callsign the short calls just failed to reach, for a long call to follow (in a list so the loop can change it; since 0.41)
     inbox_seen = [0]  # how many received messages the idle watch has looked at (since 0.41)
     reported = [None]  # the partner's latest full report of this station: (time, SNR, level asked for) (since 0.43)
+    stash = []  # frames the receiver completed inside transmit(), for the main loop to take up (since 0.46R1)
     free_at = [0.0]  # the moment (time.monotonic) before which nothing may be sent: the end of the frame just read, plus the turnaround pause when the transmission is a reply to it (since 0.46R1)
 
     def now():  # seconds since the start
@@ -460,7 +461,9 @@ def run_station(station, source, sink, ptt, say=print, limit_s=None, stay_on=Fal
             time.sleep(0.02)  # a short nap
         waited = time.monotonic()  # when the wait for a reply slot began
         while time.monotonic() - waited < tx.delay:  # an answer waits for its slot
-            source.read()  # keep the input from piling up
+            for heard in feed_from(listener, source, watch, bursts):  # the receiver goes on listening through the wait, which can be most of a minute (since 0.46R1; before, this audio was thrown away)
+                heard.late = True  # shown and logged, but not acted on: the answer about to go was decided before it came
+                stash.append(heard)  # taken up by the main loop after the transmission
             time.sleep(0.05)  # a short nap
         while now() - last_sent[0] < TURNAROUND_S:  # two of this station's own frames in a row need a clear gap between them
             source.read()  # keep the input from piling up
@@ -482,26 +485,29 @@ def run_station(station, source, sink, ptt, say=print, limit_s=None, stay_on=Fal
                 on_transmit(tx, False)  # tell them
         last_sent[0] = now()  # remember when this transmission ended
         gaps = getattr(source, "gaps", 0)  # how often the sample count has had to be made good so far (since 0.40R1)
-        since_end = None  # audio received since the frame's audio ended (since 0.44R2)
-        if getattr(tx, "listen", None):  # a burst may follow, perhaps already begun: switching the transmitter off and logging take about 1.3 s
-            held = source.read()  # everything received while transmitting and since
-            keep = int((time.monotonic() - audio_end[0]) * FS) if audio_end[0] else 0  # the samples that arrived after the audio ended
-            since_end = held[-keep:] if 0 < keep <= len(held) else (held if keep > len(held) else None)  # those, kept for the burst search
+        held = source.read()  # everything received while transmitting and since: switching the transmitter off and logging take about 1.3 s, and a reply or a burst may already have begun
+        counted = getattr(source, "samples", None)  # the timeline's count just after that audio, if the source keeps one
+        keep = int((time.monotonic() - audio_end[0]) * FS) if audio_end[0] else 0  # the samples that arrived after the audio ended
+        since_end = held[-keep:] if 0 < keep <= len(held) else (held if keep > len(held) else None)  # those: kept for the burst search (since 0.44R2) and, since 0.46R1, for the receiver
         source.flush()  # throw away whatever else was received meanwhile (it was this station's own signal); a counting source also brings its count back in step with the clock
         if isinstance(gaps, int) and getattr(source, "gaps", 0) > gaps and logging:  # the sound card delivered less audio than time passed during this transmission
             signal_log.note("input timeline made good after transmitting", seconds=round(source.last_gap_s, 3), total_s=round(source.gap_s, 3))  # kept in the signal log, to show how much each transmission loses
         listener.clear()  # and forget it
         arriving[0] = 0.0  # whatever was arriving before this transmission is no longer followed
-        bursts.arm(tx, since_end)  # an acknowledgment burst may follow: keep what came since the audio ended and what comes next (since 0.43; since 0.44R2 from the audio's end)
+        if since_end is not None and len(since_end):  # audio received since this station's audio ended: the start of a prompt reply may be in it (since 0.46R1; before, the receiver began again from nothing once the transmitter was off)
+            stash.extend(listener.feed(since_end, at=counted - len(since_end) if isinstance(counted, int) else None))  # the receiver starts from there, numbered as the timeline numbers it
+        bursts.arm(tx, since_end if getattr(tx, "listen", None) else None)  # an acknowledgment burst may follow: keep what came since the audio ended and what comes next (since 0.43; since 0.44R2 from the audio's end)
         if watch is not None:  # listening before transmitting
             watch.clear()  # what was heard just before this transmission is not "now" any more
 
     stamp(f"{station.call} on the air as {station.role or 'broadcaster'}")  # opening line (a station with no role is only sending a broadcast)
     while (limit_s is None or now() < limit_s) and not (should_stop and should_stop()):  # until the time limit, or until told to stop
-        for heard in feed_from(listener, source, watch, bursts):  # every frame that has completed
-            ends = time.monotonic() + getattr(heard, "remaining", 0) / FS  # when the frame is off the air: now, unless it was read from its body with its end still arriving (since 0.46R1)
+        waiting, stash[:] = list(stash), []  # frames the receiver read while this station waited to transmit, or found in the audio kept from just after a transmission (since 0.46R1)
+        for heard in waiting + feed_from(listener, source, watch, bursts):  # every frame that has completed
+            ends =time.monotonic() + getattr(heard, "remaining", 0) / FS  # when the frame is off the air: now, unless it was read from its body with its end still arriving (since 0.46R1)
             free_at[0] = max(free_at[0], ends + TURNAROUND_S)  # nothing of this station's goes out over the rest of it, nor before its sender has had its moment to switch to receive (a call made the instant a beacon ends would lose its beginning)
-            result =heard.result if heard.result.ok and heard.result.frame_type == FRAME_TYPE_LONG else station.hear(heard.audio, heard.result, heard.start)  # the continuous receiver's report, taken as read when it decoded (since 0.43; before, the clip was decoded again from scratch, without the help the continuous receiver gives weak control frames); a failed message frame is combined with its retry; a long beacon is already decoded, perhaps from several copies added together
+            late = getattr(heard, "late", False)  # read while this station waited for its reply slot: shown and logged, not acted on
+            result = heard.result if late or (heard.result.ok and heard.result.frame_type == FRAME_TYPE_LONG) else station.hear(heard.audio, heard.result, heard.start)  # the continuous receiver's report, taken as read when it decoded (since 0.43; before, the clip was decoded again from scratch, without the help the continuous receiver gives weak control frames); a failed message frame is combined with its retry; a long beacon is already decoded, perhaps from several copies added together
             if getattr(heard.result, "power_steps", None) is not None and getattr(result, "power_steps", None) is None:  # the listener read power steps before this beacon (since 0.38)
                 result.power_steps = heard.result.power_steps  # kept with the station's report
             if logging:  # a signal log is kept
@@ -520,9 +526,9 @@ def run_station(station, source, sink, ptt, say=print, limit_s=None, stay_on=Fal
             got = their_report(station, result, station.call)  # the partner's report of this station, if the frame carries one (since 0.43)
             if got is not None:  # it does
                 reported[0] = (now() - got[2], got[0], got[1])  # the latest, dated when the partner made the measurement rather than when the frame arrived (since 0.44)
-            if result.ok and bursts.waiting and (getattr(result, "link", -1) == station.link or (result.origin and result.origin == station.partner)):  # the partner's frame was read: the burst wait is over (since 0.43)
+            if not late and result.ok and bursts.waiting and (getattr(result, "link", -1) == station.link or (result.origin and result.origin == station.partner)):  # the partner's frame was read: the burst wait is over (since 0.43)
                 bursts.disarm()  # a burst found later would be stale
-            reply = station.handle(result, now() + getattr(heard, "remaining", 0) / FS)  # what the link rules say to do; they are given the time the frame ends, as they always were, so every wait they set still runs from there
+            reply = None if late else station.handle(result, now() + getattr(heard, "remaining", 0) / FS)  # what the link rules say to do; they are given the time the frame ends, as they always were, so every wait they set still runs from there
             if reply is not None:  # something to send
                 free_at[0] = max(free_at[0], ends + TURNAROUND_S)  # give the other station time to switch to receive, counted from the end of its frame (before 0.46R1, from the moment the frame had been read, up to a second later)
                 transmit(reply)  # send it
