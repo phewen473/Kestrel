@@ -358,6 +358,36 @@ def short_frequency(entry):  # one short line for the frequency list (since 0.41
     return f"{entry['band']} \u00b7 {entry['dial_khz']:.1f} kHz \u00b7 {kind}{outside}"  # band, dial, what it is
 
 
+RX_STEP = 0.01  # one press of a receive level button moves Windows' recording level this far: 1 % (since 0.47)
+TX_STEP = 0.005  # one press of a transmit level button moves the drive this far: 0.5 % (since 0.47)
+STEP_HOLD_MS, STEP_REPEAT_MS = 400, 100  # a level button held down repeats its step after this long, and then this often, in milliseconds (since 0.47)
+STEP_TRIES = 25  # a sound device whose level moves in coarse steps of its own is asked for up to this many steps, until its level changes (since 0.47)
+
+
+def stepped(value, sign, step):  # a level slider's value one step up or down (since 0.47)
+    """Return `value` (0 to 1) moved one `step` up (`sign` +1) or down (-1), landing on a whole number of steps and kept within 0 to 1."""
+    return round(min(1.0, max(0.0, round((value + sign * step) / step) * step)), 3)  # to the nearest whole step in that direction, to thousandths
+
+
+def step_device(device, sign, step=RX_STEP, tries=STEP_TRIES):  # move a sound device's Windows level by one step (since 0.47)
+    """Move `device` (anything with get() and set(level), levels 0 to 1) one step up (`sign` +1) or down (-1) and return the level it then reports.
+
+    Some devices only take a few levels of their own and round a small change
+    away; such a device is asked for two steps, three steps and so on, until
+    its level changes or the end of its range is reached, so one press always
+    does something.
+    """
+    before = after = device.get()  # where the level is now
+    target = before  # nothing asked for yet
+    for _ in range(tries):  # one step, then further if the device did not move
+        target = stepped(target, sign, step)  # the next whole step that way
+        device.set(target)  # ask the device for it
+        after = device.get()  # and see what it did
+        if abs(after - before) > 1e-4 or target in (0.0, 1.0):  # it moved, or there is nowhere further to go
+            break  # done
+    return after  # the level the device has now
+
+
 class Tooltip:  # a word of help when the pointer rests on a control (since 0.41)
     """Show `text` in a small box near `widget` while the pointer rests on it; shortcut keys are named here rather than on the buttons."""
 
@@ -1691,18 +1721,17 @@ class Panel:  # the control panel window
 
     # ---- the level meters ----
 
-    def _meters(self, parent):  # the receive and transmit level meters, each with its slider
+    def _meters(self, parent):  # the receive and transmit level meters, each with its slider and step buttons
         self.levels_frame = frame = ttk.LabelFrame(parent, text="Levels")  # the box around them
         parent.add(frame, weight=0)  # on the right, keeping its own width when the window grows
         self.meter_h, self.meter_w = 118, 30  # the size of each meter (shorter since 0.42, so the help under them fits at 768 high)
         self.rx_meter = self._meter(frame, 0, "Receive\n(radio to PC)")  # the receive meter
         self.tx_meter = self._meter(frame, 2, "Transmit\n(PC to radio)")  # the transmit meter
         self.rx_value = tk.DoubleVar(value=0.5)  # the receive slider's position
-        self.rx_slider = ttk.Scale(frame, orient="vertical", from_=1.0, to=0.0, length=self.meter_h, variable=self.rx_value, command=lambda value: self.rx_level_moved())  # Windows' recording level for the receive device
-        self.rx_slider.grid(row=1, column=1, padx=(0, 6))  # beside the receive meter
+        self.step_job = None  # the timer that repeats a step while a + or - button is held (since 0.47)
+        self.rx_slider, self.rx_steps = self._slider(frame, 1, self.rx_value, self.rx_level_moved, self.rx_step, "Windows' recording level (1 %)")  # Windows' recording level for the receive device, beside the receive meter, with + and - buttons (since 0.47)
         self.tx_value = tk.DoubleVar(value=float(self.settings["gain"] or 0.25))  # the transmit slider's position
-        self.tx_slider = ttk.Scale(frame, orient="vertical", from_=1.0, to=0.0, length=self.meter_h, variable=self.tx_value, command=lambda value: self.tx_level_moved())  # the transmit audio level
-        self.tx_slider.grid(row=1, column=3, padx=(0, 6))  # beside the transmit meter
+        self.tx_slider, self.tx_steps = self._slider(frame, 3, self.tx_value, self.tx_level_moved, self.tx_step, "the drive to the radio (0.5 %)", released=self.save_settings)  # the transmit audio level, beside the transmit meter, with + and - buttons that remember the new level when let go (since 0.47)
         self.tx_slider.bind("<ButtonRelease-1>", lambda event: self.save_settings())  # remember the new level when the mouse lets go
         self.tx_slider.bind("<KeyRelease>", lambda event: self.save_settings())  # or when the arrow key is released
         self.rx_text = ttk.Label(frame, text="", font="KestrelSmall", justify="center", width=14, anchor="center")  # the receive readings in words
@@ -1711,6 +1740,58 @@ class Panel:  # the control panel window
         self.tx_text.grid(row=2, column=2, columnspan=2, pady=(2, 0))  # under the transmit meter
         ttk.Label(frame, text="Aim for the green band.\nRed or CLIP: lower the\nradio's USB audio.", font="KestrelSmall", justify="center").grid(row=3, column=0, columnspan=4, pady=(4, 4))  # how to use them
         self.find_rx_level()  # find Windows' level control for the receive device
+
+    def _slider(self, frame, column, variable, moved, step, what, released=None):  # one level slider with a + button above it and a - button below (since 0.47)
+        """Build a vertical slider for `variable` in `frame`'s meter row at `column`, with a + and a - button for exact steps, and return (slider, [plus, minus]).
+
+        `moved` is called when the slider is dragged; `step` is called with +1
+        or -1 for each press of a button (and again and again while one is
+        held); `what` names the level in the buttons' help; `released`, if
+        given, is called when a button is let go.
+        """
+        box = ttk.Frame(frame)  # the three controls, one above another
+        box.grid(row=1, column=column, sticky="ns", padx=(0, 6))  # beside its meter, and as tall as the meter
+        plus = ttk.Button(box, text="+", width=2, style="Step.TButton", takefocus=False)  # the step-up button (the keyboard uses the slider's own arrow keys, so Tab passes it by)
+        plus.pack(side="top")  # at the top
+        minus = ttk.Button(box, text="\u2212", width=2, style="Step.TButton", takefocus=False)  # the step-down button, with a proper minus sign
+        minus.pack(side="bottom")  # at the bottom
+        scale = ttk.Scale(box, orient="vertical", from_=1.0, to=0.0, length=40, variable=variable, command=lambda value: moved())  # the slider itself: up is more
+        scale.pack(side="top", fill="y", expand=True, pady=1)  # filling the height between the two buttons
+        for button, sign, word in ((plus, 1, "Raise"), (minus, -1, "Lower")):  # wire up both buttons
+            button.bind("<ButtonPress-1>", lambda event, button=button, sign=sign: self.step_press(button, step, sign))  # pressed: one step, and more if held
+            button.bind("<ButtonRelease-1>", lambda event: self.step_release(released), add="+")  # let go: stop repeating
+            Tooltip(button, f"{word} {what} by one small step. Hold the button to keep going.")  # help
+        return scale, [plus, minus]  # for the panel to keep
+
+    def step_press(self, button, step, sign):  # a + or - button went down (since 0.47)
+        self.step_release()  # no repeat left over from another button
+        if "disabled" in button.state():  # the level cannot be changed just now
+            return  # nothing to do
+        step(sign)  # one step at once
+        self.step_job = self.root.after(STEP_HOLD_MS, lambda: self.step_again(step, sign))  # and more if it is still held after a moment
+
+    def step_again(self, step, sign):  # a + or - button is being held (since 0.47)
+        step(sign)  # another step
+        self.step_job = self.root.after(STEP_REPEAT_MS, lambda: self.step_again(step, sign))  # and again shortly, until it is let go
+
+    def step_release(self, released=None):  # a + or - button was let go (since 0.47)
+        if self.step_job is not None:  # a repeat is waiting
+            self.root.after_cancel(self.step_job)  # stop it
+            self.step_job = None  # none waiting now
+        if released is not None:  # something to do once the level is where it is wanted
+            released()  # do it
+
+    def rx_step(self, sign):  # a receive level button was pressed (since 0.47)
+        if self.rx_level is not None:  # Windows' control is available
+            try:  # Windows may refuse
+                self.rx_value.set(step_device(self.rx_level, sign))  # one step, and the slider shows where the device then is
+                self.level_check = time.monotonic()  # it has just been read back
+            except Exception:  # it did
+                pass  # the meter will show the level is unchanged
+
+    def tx_step(self, sign):  # a transmit level button was pressed (since 0.47)
+        self.tx_value.set(stepped(self.tx_value.get(), sign, TX_STEP))  # one step of drive
+        self.tx_level_moved()  # which takes effect as a drag of the slider does
 
     def _meter(self, frame, column, title):  # one vertical meter, scaled -60 to 0 dBFS
         ttk.Label(frame, text=title, font="KestrelSmall", justify="center").grid(row=0, column=column, columnspan=2, pady=(2, 2))  # its title
@@ -1793,7 +1874,7 @@ class Panel:  # the control panel window
                 radio.append(f"ALC {self.meters['alc']:.2f}")  # 0 to 1
             if self.meters["swr"] is not None and self.tx_active:  # SWR, while transmitting
                 radio.append(f"SWR {self.meters['swr']:.1f}")  # standing-wave ratio
-            self.tx_text.configure(text=f"drive {gain * 100:.0f}%\n" + ("\n".join(radio) if radio else ("TRANSMITTING" if self.tx_active else "")))  # in words
+            self.tx_text.configure(text=f"drive {gain * 100:.1f}%\n" + ("\n".join(radio) if radio else ("TRANSMITTING" if self.tx_active else "")))  # in words
             if self.rx_level is not None and time.monotonic() - self.level_check > 3.0 and self.root.focus_get() is not self.rx_slider:  # every few seconds, unless the operator is using the slider
                 self.level_check = time.monotonic()  # remember when
                 self.rx_value.set(self.rx_level.get())  # follow any change made in Windows itself
@@ -1806,8 +1887,12 @@ class Panel:  # the control panel window
         if self.rx_level is not None:  # found
             self.rx_value.set(self.rx_level.get())  # the slider shows Windows' setting
             self.rx_slider.state(["!disabled"])  # and can be moved
+            for button in self.rx_steps:  # its + and - buttons (since 0.47)
+                button.state(["!disabled"])  # work too
         else:  # not available
             self.rx_slider.state(["disabled"])  # the slider does nothing, so it is grayed out
+            for button in self.rx_steps:  # and so are its + and - buttons (since 0.47)
+                button.state(["disabled"])  # grayed out
 
     def rx_level_moved(self):  # the receive slider was moved
         if self.rx_level is not None:  # Windows' control is available

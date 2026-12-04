@@ -10,7 +10,7 @@ Nothing here touches a radio. A `Station` is handed the audio it heard and the t
 2. **Answer.** A listening station answers at the level the beacon came at, in a reply slot sized for that level (13.7 s at L2, 52.4 s at L0). The answer says how well the beacon was heard and which speed level the answering station wants. If the return path is too weak for that level, the answer is lost, the caller tries again at L0, and the answer then goes at L0.
 3. **Lock.** The calling station confirms with a short acknowledgment carrying its own report. Both are now locked.
 4. **Messages.** The station holding the turn sends its messages. Every message frame is acknowledged, and every acknowledgment carries a fresh channel report.
-5. **Turn.** When the sender has nothing left it offers the turn. The partner either starts sending or says it has nothing either.
+5. **Turn.** When the sender has nothing left it offers the turn. The partner either starts sending or says it has nothing either (since 0.47 with a short acknowledgment burst, which the offering station listens for, instead of a frame).
 6. **Close.** When both are empty, each sends an identification frame with the end-of-contact flag.
 
 ## When several stations answer
@@ -97,7 +97,7 @@ Two faults in the first design were found this way and fixed:
 ## Added with spec v0.17
 
 - **Messages for one callsign.** `station.queue(text, to="Q2BB")` holds the message until Q2BB is the partner. `station.outbox_to` runs alongside `station.outbox`.
-- **Directed call.** `station.call_station("Q2BB")` in place of `beacon()`: the station sends an answer frame nobody asked for, addressed to Q2BB. A listening Q2BB locks and takes the beaconing station's part (`station.leads`); everyone else stays silent. Five calls without a reply and the caller gives up.
+- **Directed call.** `station.call_station("Q2BB")` in place of `beacon()`: the station sends an answer frame nobody asked for, addressed to Q2BB. A listening Q2BB locks and takes the beaconing station's part (`station.leads`); everyone else stays silent. Q2BB hands the caller the first turn, unless (since 0.47) it has messages or mail waiting for the caller and the call carried a fresh reading of it: then it confirms with a plain reply and sends first, and the caller, which listens for either confirmation, waits for that traffic. Five calls without a reply and the caller gives up.
 - **Broadcast.** `station.broadcast(text)` queues fully addressed frames to ALL, sent by `poll()` while the station is idle and never acknowledged. Any station that decodes them collects the parts and adds `(origin, destination, text)` to `station.bulletins`, once.
 - Four new tests cover a targeted message that waits, a directed call (and a bystander staying silent), a call nobody answers, and a broadcast heard by two stations.
 

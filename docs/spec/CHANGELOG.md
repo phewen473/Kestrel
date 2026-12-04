@@ -1,5 +1,15 @@
 # Kestrel specification changelog
 
+## 0.47 (draft) - December 4, 2026
+
+A new signal version: both stations of a contact must run 0.47. No frame's layout changes; what changes is what is said just after a lock and when a turn is offered, so that a contact gets to its messages sooner. Not yet tried on the air.
+
+- **A called station with traffic sends first.** A station called by name used always to hand its caller the first turn. When it had messages (or held mail) for the caller and the caller had nothing, the turn went over and came back before anything was sent: on the air on December 2, about 48 s passed between the lock and the first message. Now a called station that has traffic for its caller, and was told by the call what level the caller can read (the call carried a reading less than 4 minutes old, as it does when an operator responds to a beacon), confirms the lock with a plain reply (status 3, part number 0) and sends at once. The caller listens for either confirmation after its call. With no fresh reading in the call, the turn is still handed over: the reply to it says what level to use (Section 6.11; link/station.py, cpp/src/station.cpp).
+- **An offered turn is declined with a burst.** "Nothing here either", the reply to an offer of the turn, was a frame: 33 s at L0. It is now an acknowledgment burst, 2.16 s on a good path and 9.6 s otherwise, and the station that offers the turn listens for it (Sections 5.11 and 6.4). In a simulated contact on a good path where the caller has never heard the called station, the called station's waiting message is delivered 33 s after the call begins.
+- **Why a new signal version.** A 0.46 station listens for neither burst: it would not hear a 0.47 station confirm its call with a plain reply, nor decline its offer of the turn.
+- **Level sliders with + and − buttons (reference program).** Each level slider (receive: Windows' recording level; transmit: the drive to the radio) has a + button above it and a − button below it, because dragging with the mouse was too coarse for setting levels. One press moves the receive level by 1 % and the drive by 0.5 %; holding a button keeps stepping. A sound device that only takes a few levels of its own moves to the next level it takes. The drive is shown to a tenth of a percent (tools/kestrel_panel.py, tests/test_level_steps.py).
+- Tests: tests/test_lock.py (who sends first after a call, with the Python and the compiled station; the declined turn as a burst) and tests/test_level_steps.py.
+
 ## 0.46R1 (draft) - December 4, 2026
 
 Changes to the reference program, and one change on the air that 0.46 stations already understand. 0.46R1 works with 0.46; the signal version stays 0.46. Not yet tried on the air.

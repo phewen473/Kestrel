@@ -450,10 +450,10 @@ class PythonStation:  # the link rules for one station, in Python (the reference
         if self.bursts and (burst or (status in (ACK_OK, ACK_RESEND) and now - self.report_at < REPORT_EVERY_S)):  # a burst will do (since 0.43); "already have it" always goes as a frame (since 0.44R2): the partner sent the message again, so it missed the earlier acknowledgment, burst or not
             fast = self.tx_level >= FAST_FROM  # a fast burst when the partner has asked this station for L3 or L4: it reads this station well (a message's acknowledgment since 0.46; a lock confirmation too since 0.46R1, 2.16 s where it took 9.6: the station awaiting it has listened for both kinds since 0.46)
             audio = build_burst(BurstSays(self.link, msg_id, part, status, self.want), fast)  # 24 tones fixed by everything it says
-            return self._send(now, audio, kind, FAST_LEVEL if fast else 0, expects, reply_s, f"{'fast ' if fast else ''}burst, wants L{self.want}")  # L0 tones, or the fast burst's
+            return self._send(now, audio, kind, FAST_LEVEL if fast else 0, expects, reply_s, f"{'fast ' if fast else ''}burst, wants L{self.want}", self._listen_offer(expects))  # L0 tones, or the fast burst's (an offer of the turn may be declined with a burst, since 0.47)
         self.report_at = now  # a full report goes out
         audio = build_ack(self.link, msg_id, part, status, self._report(now), level=self.tx_level)  # at the level the partner asked for (the report with its age, since 0.44)
-        return self._send(now, audio, kind, self.tx_level, expects, reply_s, f"wants L{self.want}")  # note the level being asked for
+        return self._send(now, audio, kind, self.tx_level, expects, reply_s, f"wants L{self.want}", self._listen_offer(expects))  # note the level being asked for (an offer of the turn may be declined with a burst, since 0.47)
 
     def _partner_offset(self):  # where the partner's signals arrive (since 0.43)
         """Return the frequency offset of the last frame heard from the partner (or, before a lock, from the station called, when it was heard lately), or 0."""
@@ -467,9 +467,13 @@ class PythonStation:  # the link rules for one station, in Python (the reference
         says = [BurstSays(self.link, msg_id, part, status, w) for status in (ACK_OK, ACK_HAVE_IT) for w in self.allowed]  # received, or already held
         return says + [BurstSays(self.link, 0, part, ACK_RESEND, w) for w in self.allowed]  # or send again
 
-    def _listen_confirm(self, code):  # what a burst confirming the lock could say (since 0.43)
+    def _listen_offer(self, expects):  # what may decline an offer of the turn as a burst (since 0.47)
+        """Return the bursts that decline an offer of the turn ("nothing to send here either": a plain reply, at any level) when `expects` says the transmission is such an offer and bursts are in use; otherwise None."""
+        return self._listen_confirm(OFFER_REPLY) if expects == "offer" and self.bursts else None  # the station that offers the turn listens for them after its offer
+
+    def _listen_confirm(self, code, also=None):  # what a burst confirming the lock could say (since 0.43)
         """Return the bursts that could confirm a lock on this station's link number with `code` (OFFER_REPLY after an answer, OFFER_TURN after a directed call), at any level."""
-        return [BurstSays(self.link, 0, code, ACK_LINK, w) for w in range(len(LEVELS))]  # the level asked for is not known yet
+        return [BurstSays(self.link, 0, c, ACK_LINK, w) for c in ((code,) if also is None else (code, also)) for w in range(len(LEVELS))]  # the level asked for is not known yet (`also`: a second code the confirmation may carry, since 0.47)
 
     def _ident(self, now, final):  # prepare an identification frame
         self.last_ident = now  # the callsign goes out now
@@ -743,6 +747,10 @@ class PythonStation:  # the link rules for one station, in Python (the reference
             self._say(now, f"called by {result.origin}")  # explain
             self.leads = True  # the called station takes the beaconing station's part from here on
             self._lock_with(result, now)  # lock with the caller (the plain confirmation it prepares is replaced below)
+            age = getattr(result.fields["report"], "age_s", float("nan"))  # how old the caller's reading of this station is (NaN: the call carried no reading)
+            if (self.plan or self._has_traffic()) and age == age and age < STALE_REPORT_S:  # traffic waiting for the caller, and the call says what level it can read (since 0.47): this station keeps the turn and sends at once, where it used to hand the caller the turn and wait to get it back (with no fresh reading it still hands the turn over: the burst that hands it back says the level, which is quicker than a first message at L0)
+                self._say(now, f"traffic waiting for {self.partner}: confirming the lock and sending first")  # explain
+                return self._ack(now, 0, OFFER_REPLY, ACK_LINK, "confirm", burst=True)  # confirm the lock with a plain reply, as a beaconing station does: the caller listens for it and waits for the traffic
             return self._ack(now, 0, OFFER_TURN, ACK_LINK, "confirm", "offer", self._longest_reply(), burst=True)  # confirm the lock and hand the caller the first turn: it called because it has something to say (a burst, since 0.43: the caller listens for one)
         if self.role != "beaconer" or self.pending != "answer" or result.dest != self.call:  # not expecting one, or it is for someone else
             return None  # stay silent
@@ -863,7 +871,7 @@ class PythonStation:  # the link rules for one station, in Python (the reference
                 return self._next(now)  # and use it
             self.my_turn = False  # nothing here either: the partner keeps the turn
             self.quiet = True  # the lock is idle; this station may take the turn later if it gets something to send
-            return self._ack(now, 0, OFFER_REPLY, ACK_LINK, "reply")  # say so
+            return self._ack(now, 0, OFFER_REPLY, ACK_LINK, "reply", burst=True)  # say so, with a burst (since 0.47: the station that offered the turn listens for one; a 33-second frame at L0 before)
         if self.pending == "probe":  # the partner answered a probe
             self._fresh_start(result)  # start measuring afresh
             self.state = "LOCKED"  # the lock is back
@@ -1099,7 +1107,7 @@ class PythonStation:  # the link rules for one station, in Python (the reference
             report = ChannelReport(float(SNR_FLOOR_DB), float("nan"), 0.0, 0, float("nan"), self.noise_db)  # no measurement, asking for L0 (the noise is still said, since 0.44)
         audio = build_answer(self.partner, self.call, report, self.levels, mail_check=True, level=self.tx_level, directed=True, grid=self.grid)  # an answer frame marked as a directed call, asking for any mail the called station holds for this one
         self.report_at = now  # the call carries a report
-        return self._send(now, audio, "call", self.tx_level, "confirm", control_seconds(FRAME_TYPE_ACK, 0), f"to {self.target}", self._listen_confirm(OFFER_TURN))  # wait for the called station to confirm the lock (by a burst, or a frame)
+        return self._send(now, audio, "call", self.tx_level, "confirm", control_seconds(FRAME_TYPE_ACK, 0), f"to {self.target}", self._listen_confirm(OFFER_TURN, OFFER_REPLY))  # wait for the called station to confirm the lock (by a burst, or a frame): it hands this station the turn, or (since 0.47) keeps it because it has traffic waiting
 
     def _notice(self, now):  # a mail notice to send just before a beacon, or None
         if self.notice_sent:  # one has just gone: the beacon is next

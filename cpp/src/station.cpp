@@ -1016,13 +1016,20 @@ struct KesStation {  /* its state and rules */
         return out;  /* every one */
     }  /* end of listen_for */
 
-    Json listen_confirm(long code) {  /* station.py _listen_confirm: what a lock-confirming burst could say (since 0.43) */
+    Json listen_confirm(long code, long also = -1) {  /* station.py _listen_confirm: what a lock-confirming burst could say (since 0.43; `also`: a second code it may carry, since 0.47) */
         Json out = Json::list();  /* the list */
         for (long w = 0; w < 5; ++w) {  /* any level */
             out.push(burst_says(0, code, kAckLink, w));  /* one */
         }  /* end of the levels */
+        for (long w = 0; also >= 0 && w < 5; ++w) {  /* the second code, at any level */
+            out.push(burst_says(0, also, kAckLink, w));  /* one */
+        }  /* end of the second code */
         return out;  /* every one */
     }  /* end of listen_confirm */
+
+    Json listen_offer(const Json &expects) {  /* station.py _listen_offer: what may decline an offer of the turn as a burst (since 0.47) */
+        return bursts && is(expects, "offer") ? listen_confirm(kOfferReply) : Json();  /* a plain reply at any level, after an offer; otherwise nothing */
+    }  /* end of listen_offer */
 
     Json send(double now, const Json &frame, const char *kind, long level, const Json &expects, double reply_s, const std::string &note_text, const Json &listen = Json()) {  /* prepare one transmission */
         double seconds = static_cast<double>(frame_samples(frame)) / kFs;  /* its length, as len(audio) / FS */
@@ -1047,7 +1054,7 @@ struct KesStation {  /* its state and rules */
             Json b = burst_says(msg_id, part, status, want);  /* what it says */
             b["type"] = "burst";  /* an acknowledgment burst */
             b["fast"] = Json(fast);  /* which kind */
-            return send(now, b, kind, fast ? kFastLevel : 0, expects, reply_s, std::string(fast ? "fast " : "") + "burst, wants L" + std::to_string(want));  /* L0 tones, or the fast burst's */
+            return send(now, b, kind, fast ? kFastLevel : 0, expects, reply_s, std::string(fast ? "fast " : "") + "burst, wants L" + std::to_string(want), listen_offer(expects));  /* L0 tones, or the fast burst's (an offer may be declined with a burst, since 0.47) */
         }  /* end of the burst */
         report_at = now;  /* a full report goes out */
         Json f = Json::object();  /* its description */
@@ -1058,7 +1065,7 @@ struct KesStation {  /* its state and rules */
         f["status"] = status;  /* verdict */
         f["report"] = my_report(now);  /* report, with its age (since 0.44) */
         f["level"] = tx_level;  /* at the level asked for */
-        return send(now, f, kind, tx_level, expects, reply_s, "wants L" + std::to_string(want));  /* sent */
+        return send(now, f, kind, tx_level, expects, reply_s, "wants L" + std::to_string(want), listen_offer(expects));  /* sent (an offer may be declined with a burst, since 0.47) */
     }  /* end of ack */
 
     Json ident(double now, bool final) {  /* an identification */
@@ -1548,6 +1555,11 @@ struct KesStation {  /* its state and rules */
             say(now, "called by " + origin);  /* explain */
             leads = true;  /* takes the beaconing station's part */
             lock_with(r, now);  /* locked */
+            double age = real(field(r, "report"), "age_s");  /* how old the caller's reading of this station is (NaN: none carried) */
+            if ((truthy(plan) || has_traffic()) && std::isfinite(age) && age < kStaleReport) {  /* traffic waiting for the caller, and a fresh reading says what level it can read (since 0.47): keep the turn and send at once */
+                say(now, "traffic waiting for " + partner + ": confirming the lock and sending first");  /* explain */
+                return ack(now, 0, kOfferReply, kAckLink, "confirm", Json(), 0.0, true);  /* confirm with a plain reply, as a beaconing station does */
+            }  /* end of the traffic */
             return ack(now, 0, kOfferTurn, kAckLink, "confirm", Json("offer"), longest_reply(), true);  /* confirm, hand the caller the turn (a burst, since 0.43) */
         }  /* end of the call */
         if (!is(role, "beaconer") || !is(pending, "answer") || dest != call) {  /* not expecting one */
@@ -1697,7 +1709,7 @@ struct KesStation {  /* its state and rules */
             }  /* end of the traffic */
             my_turn = false;  /* the partner keeps it */
             quiet = true;  /* idle lock */
-            return ack(now, 0, kOfferReply, kAckLink, "reply");  /* say so */
+            return ack(now, 0, kOfferReply, kAckLink, "reply", Json(), 0.0, true);  /* say so, with a burst (since 0.47) */
         }  /* end of the offer */
         if (is(pending, "probe")) {  /* a probe answered */
             fresh_start(r);  /* afresh */
@@ -2028,7 +2040,7 @@ struct KesStation {  /* its state and rules */
         f["directed"] = true;  /* a call */
         f["level"] = tx_level;  /* level */
         report_at = now;  /* the call carries a report (since 0.43) */
-        return send(now, f, "call", tx_level, Json("confirm"), control_seconds(kTypeAck, 0), "to " + target, listen_confirm(kOfferTurn));  /* wait for the confirmation (a burst, or a frame) */
+        return send(now, f, "call", tx_level, Json("confirm"), control_seconds(kTypeAck, 0), "to " + target, listen_confirm(kOfferTurn, kOfferReply));  /* wait for the confirmation (a burst, or a frame): the turn handed over, or (since 0.47) kept by a called station with traffic */
     }  /* end of call_now */
 
     Json notice_now(double now) {  /* a mail notice before a beacon, or None */

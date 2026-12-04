@@ -316,6 +316,7 @@ def apply(root, choice, scope="theme"):  # restyle every themed widget
         style.configure("TLabelframe", background=c["bg"], bordercolor=c["border"])  # the boxes around groups
         style.configure("TLabelframe.Label", background=c["bg"], foreground=c["muted"])  # their titles
         style.configure("TButton", background=c["panel"], foreground=c["fg"], bordercolor=c["border"], padding=(8, 3))  # buttons
+        style.configure("Step.TButton", padding=(0, 0))  # the small + and - buttons at the ends of the level sliders: no room wasted around the sign (since 0.47)
         style.map("TButton", background=[("pressed", c["select"]), ("active", c["heading"])], foreground=[("disabled", c["muted"])])  # buttons when pressed, under the mouse, or unavailable
         style.configure("Toolbutton", background=c["panel"], foreground=c["fg"], bordercolor=c["border"], padding=(8, 3), relief="raised")  # push-on, push-off buttons
         style.map("Toolbutton", background=[("selected", c["accent"]), ("active", c["heading"])], foreground=[("selected", c["select_fg"] if c["base"] == "light" else "#ffffff")], relief=[("selected", "sunken")])  # pushed in: accent color
