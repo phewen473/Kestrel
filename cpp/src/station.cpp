@@ -73,10 +73,8 @@ const double kExpect = 300.0;  /* EXPECT_S */
 const double kHeardForCall = 600.0;  /* HEARD_FOR_CALL_S */
 const double kReportEvery = 300.0;  /* REPORT_EVERY_S: a message frame is acknowledged with a burst while the last full report sent is younger than this (since 0.43) */
 const double kStaleReport = 240.0;  /* STALE_REPORT_S: a report whose measurement is at least this old never raises the sending level (since 0.44) */
-const long kBurstSamples = 24 * 4800;  /* an acknowledgment burst: 24 L0 tones (modem/burst.py BURST_TONES, since 0.43) */
-const long kFastBurstSamples = 24 * 1080;  /* a fast burst: 24 L2 tones (modem/burst.py FAST_LEVEL, since signal version 0.46) */
-const long kFastFrom = 3;  /* FAST_FROM: message acknowledgments go as fast bursts when the partner asked this station for this level or a faster one */
-const long kFastLevel = 2;  /* FAST_LEVEL: the level whose tones a fast burst uses */
+const long kBurstTones = 24;  /* BURST_TONES: tones in a burst, whatever their level (modem/burst.py) */
+const long kFastestBurst = 3;  /* TONE_LEVELS[-1]: the fastest tones a burst may use (L0 to L3 since signal version 0.48; L0 and L2 since 0.46) */
 const double kAskedKeep = 7200.0;  /* ASKED_KEEP_S: how long the level a station asked for is remembered (since 0.43) */
 const int kWideSlots = 4;  /* WIDE_SLOTS */
 const int kStepUpClean = 2;  /* STEP_UP_CLEAN */
@@ -610,6 +608,7 @@ struct KesStation {  /* its state and rules */
     bool sent_final = false;  /* this station has said goodbye */
     Dict<Parts> partial;  /* message parts so far, by message number */
     std::vector<long> done_ids;  /* messages received in full */
+    long slower_bursts = 0;  /* levels to slow this station's bursts by: one for each message frame the partner sent again in this contact (since 0.48) */
     double last_ident = -1e9;  /* when the callsign last went out */
     double last_activity = 0.0;  /* when a frame last went either way */
     std::vector<std::string> log;  /* the log */
@@ -971,7 +970,7 @@ struct KesStation {  /* its state and rules */
             return kLongSamples;  /* fixed */
         }  /* end of the long beacon */
         if (type == "burst") {  /* an acknowledgment burst (since 0.43) */
-            return truthy(f.at("fast")) ? kFastBurstSamples : kBurstSamples;  /* fixed: the fast one or the slow one */
+            return kBurstTones * samples_of(static_cast<long>(f.at("tones").as_int()));  /* 24 tones of its level (since 0.48; the fast one or the slow one before) */
         }  /* end of the burst */
         long level = static_cast<long>(f.at("level").as_int());  /* its level */
         if (type == "message" || type == "addressed") {  /* a message frame */
@@ -992,6 +991,11 @@ struct KesStation {  /* its state and rules */
         }  /* end of the reading */
         return 0.0;  /* none known */
     }  /* end of partner_offset */
+
+    long burst_tones() const {  /* station.py _burst_tones: the level whose tones this station's bursts use (since 0.48) */
+        long level = std::min(std::max(tx_level - 1, 0L), kFastestBurst);  /* burst.py burst_level: one level slower than the partner asked for, never below L0 or above L3 */
+        return std::max(level - slower_bursts, 0L);  /* one level slower again for each message frame the partner sent twice in this contact */
+    }  /* end of burst_tones */
 
     Json burst_says(long msg_id, long part, long status, long w) {  /* one BurstSays (modem/burst.py), as a dict */
         Json b = Json::object();  /* its fields */
@@ -1050,11 +1054,12 @@ struct KesStation {  /* its state and rules */
 
     Json ack(double now, long msg_id, long part, long status, const char *kind, const Json &expects = Json(), double reply_s = 0.0, bool burst = false) {  /* an acknowledgment: a burst, or a frame with the full report */
         if (bursts && (burst || ((status == kAckOk || status == kAckResend) && now - report_at < kReportEvery))) {  /* a burst will do (since 0.43); "already have it" always a frame (since 0.44R2): the partner missed the earlier acknowledgment */
-            bool fast = tx_level >= kFastFrom;  /* a fast burst when the partner reads this station well (a message's acknowledgment since 0.46; a lock confirmation too since 0.46R1) */
+            long tones = burst_tones();  /* one level slower than the partner asked this station for (since 0.48; until then the fast L2 burst for L3 or L4 and the slow L0 one otherwise) */
             Json b = burst_says(msg_id, part, status, want);  /* what it says */
             b["type"] = "burst";  /* an acknowledgment burst */
-            b["fast"] = Json(fast);  /* which kind */
-            return send(now, b, kind, fast ? kFastLevel : 0, expects, reply_s, std::string(fast ? "fast " : "") + "burst, wants L" + std::to_string(want), listen_offer(expects));  /* L0 tones, or the fast burst's (an offer may be declined with a burst, since 0.47) */
+            b["tones"] = Json(tones);  /* which kind: the level of its tones (since 0.48) */
+            b["fast"] = Json(tones > 0);  /* and, for readers of 0.46 and 0.47, whether it is shorter than the slow one */
+            return send(now, b, kind, tones, expects, reply_s, std::string(tones == 0 ? "" : "L" + std::to_string(tones) + " ") + "burst, wants L" + std::to_string(want), listen_offer(expects));  /* at that level's tones (an offer may be declined with a burst, since 0.47) */
         }  /* end of the burst */
         report_at = now;  /* a full report goes out */
         Json f = Json::object();  /* its description */
@@ -1222,6 +1227,7 @@ struct KesStation {  /* its state and rules */
         my_turn = peer_empty = sent_final = false;  /* no turn, no goodbyes */
         partial = Dict<Parts>();  /* nothing half-received */
         done_ids.clear();  /* none */
+        slower_bursts = 0;  /* no acknowledgment has been missed in the next contact yet (since 0.48) */
         clear_stored = true;  /* the receiver's kept soft bits go */
         candidates = Json::list();  /* none */
         quiet = moved = false;  /* no idle lock, no move */
@@ -1808,6 +1814,10 @@ struct KesStation {  /* its state and rules */
         note(r, false);  /* measurements */
         long status = kAckOk;  /* received */
         long number = whole(r, "msg_id");  /* its number */
+        Parts *held = partial.find(std::to_string(number));  /* the parts of it already here, if any */
+        if (contains(done_ids, number) || (held != nullptr && held->find(r.at("part").dump()) != nullptr)) {  /* this contact has had this frame already: the partner missed the acknowledgment (since 0.48) */
+            slower_bursts += 1;  /* so later bursts go one level slower */
+        }  /* end of the repeat */
         if (contains(done_ids, number) || truthy(mail_call("is_handled", partner, number))) {  /* already here */
             status = kAckHaveIt;  /* stop sending it */
         } else {  /* still collecting */

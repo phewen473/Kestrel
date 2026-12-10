@@ -40,7 +40,7 @@ from modem import (  # the modem: frames, reports, planner
     control_seconds, frame_seconds, join_parts, link_id, plan_at_level, receive,  # (continued)
 )  # end of the import list
 from modem.address import clean_call  # tidies a callsign
-from modem.burst import FAST_FROM, FAST_LEVEL, BurstSays, build_burst  # acknowledgment bursts (since 0.43; the fast ones since 0.46)
+from modem.burst import BurstSays, build_burst, burst_level  # acknowledgment bursts (since 0.43; the fast ones since 0.46; matched to the partner's level since 0.48)
 from modem.powersteps import build_steps  # power steps sent just before a beacon (since 0.38)
 from modem.params import (  # frame type numbers and the airtime limit
     AIRTIME_POOR_CAP_S, FRAME_TYPE_ACK, FRAME_TYPE_ADDRESSED, FRAME_TYPE_ANSWER, FRAME_TYPE_BEACON, FRAME_TYPE_IDENT, FRAME_TYPE_LINK, FRAME_TYPE_NOTICE, FS,  # (continued)
@@ -156,6 +156,7 @@ class PythonStation:  # the link rules for one station, in Python (the reference
         self.sent_final = False  # True once this station has sent its closing identification
         self.partial = {}  # parts received so far of messages not yet complete: message number -> {part: report}
         self.done_ids = set()  # message numbers already received in full
+        self.slower_bursts = 0  # levels to slow this station's bursts by: one for each message frame the partner sent again in this contact (since 0.48)
         self.stored = None  # soft bits of the last message frame that failed, kept for combining with its retry
         self.stored_sig = None  # (size class, part, part count) of that frame
         self.last_ident = -1e9  # when this station last sent its callsign
@@ -448,12 +449,16 @@ class PythonStation:  # the link rules for one station, in Python (the reference
     def _ack(self, now, msg_id, part, status, kind, expects=None, reply_s=0.0, burst=False):  # prepare an acknowledgment
         """Return an acknowledgment: a burst (modem/burst.py) when `burst` is set (a lock confirmation the partner awaits as one) or when it answers a message frame and this station's last full report is recent (REPORT_EVERY_S); otherwise an acknowledgment frame, which carries the full report."""
         if self.bursts and (burst or (status in (ACK_OK, ACK_RESEND) and now - self.report_at < REPORT_EVERY_S)):  # a burst will do (since 0.43); "already have it" always goes as a frame (since 0.44R2): the partner sent the message again, so it missed the earlier acknowledgment, burst or not
-            fast = self.tx_level >= FAST_FROM  # a fast burst when the partner has asked this station for L3 or L4: it reads this station well (a message's acknowledgment since 0.46; a lock confirmation too since 0.46R1, 2.16 s where it took 9.6: the station awaiting it has listened for both kinds since 0.46)
-            audio = build_burst(BurstSays(self.link, msg_id, part, status, self.want), fast)  # 24 tones fixed by everything it says
-            return self._send(now, audio, kind, FAST_LEVEL if fast else 0, expects, reply_s, f"{'fast ' if fast else ''}burst, wants L{self.want}", self._listen_offer(expects))  # L0 tones, or the fast burst's (an offer of the turn may be declined with a burst, since 0.47)
+            tones = self._burst_tones()  # one level slower than the partner asked this station for (since 0.48; until then the fast L2 burst for L3 or L4 and the slow L0 one otherwise)
+            audio = build_burst(BurstSays(self.link, msg_id, part, status, self.want), level=tones)  # 24 tones fixed by everything it says
+            return self._send(now, audio, kind, tones, expects, reply_s, f"{'' if tones == 0 else f'L{tones} '}burst, wants L{self.want}", self._listen_offer(expects))  # at that level's tones (an offer of the turn may be declined with a burst, since 0.47)
         self.report_at = now  # a full report goes out
         audio = build_ack(self.link, msg_id, part, status, self._report(now), level=self.tx_level)  # at the level the partner asked for (the report with its age, since 0.44)
         return self._send(now, audio, kind, self.tx_level, expects, reply_s, f"wants L{self.want}", self._listen_offer(expects))  # note the level being asked for (an offer of the turn may be declined with a burst, since 0.47)
+
+    def _burst_tones(self):  # which burst this station sends (since 0.48)
+        """Return the level whose tones this station's bursts use: one level slower than the partner asked it to send at (modem/burst.py burst_level), and one level slower again for each message frame the partner has sent twice in this contact (it missed an acknowledgment), never below L0."""
+        return max(burst_level(self.tx_level) - self.slower_bursts, 0)  # the partner's level, less what repeats have shown
 
     def _partner_offset(self):  # where the partner's signals arrive (since 0.43)
         """Return the frequency offset of the last frame heard from the partner (or, before a lock, from the station called, when it was heard lately), or 0."""
@@ -573,6 +578,7 @@ class PythonStation:  # the link rules for one station, in Python (the reference
         self.plan, self.part_index, self.misses, self.resends, self.probes, self.finals, self.beacons = [], 0, 0, 0, 0, 0, 0  # nothing under way, no counts
         self.my_turn = self.peer_empty = self.sent_final = False  # no turn, no goodbyes
         self.partial, self.done_ids, self.stored, self.candidates = {}, set(), None, []  # nothing half-received
+        self.slower_bursts = 0  # no acknowledgment has been missed in the next contact yet (since 0.48)
         self.quiet, self.moved, self.move_tries, self.settle_until, self.arriving, self.await_since = False, False, 0, None, False, None  # no idle lock, no move under way
         self.idle_told = False  # nothing has been said about being idle
         self.proposed_move, self.idle_warned = False, False  # no move has been asked for in the next contact yet
@@ -950,6 +956,8 @@ class PythonStation:  # the link rules for one station, in Python (the reference
         self._asked(now)  # and remember it for the next call to that station (since 0.43)
         self._note(result, failed=False)  # take in the measurements
         status = ACK_OK  # this frame was received
+        if result.msg_id in self.done_ids or result.part in self.partial.get(result.msg_id, {}):  # this contact has had this frame already: the partner missed the acknowledgment (since 0.48)
+            self.slower_bursts += 1  # so later bursts go one level slower
         if result.msg_id in self.done_ids or self.mail.is_handled(self.partner, result.msg_id):  # the whole message is already here (in this contact, or an earlier copy of it)
             status = ACK_HAVE_IT  # tell the sender to stop sending it
         else:  # a message still being collected
@@ -1254,7 +1262,7 @@ def _build(frame):  # a frame description from the library -> its audio
     """Return the audio of the frame the compiled station described (built by the compiled transmitter)."""
     kind = frame["type"]  # which frame
     if kind == "burst":  # an acknowledgment burst (since 0.43)
-        return build_burst(BurstSays(frame["link"], frame["msg_id"], frame["part"], frame["status"], frame["want"]), bool(frame.get("fast")))  # built (a fast one when the library says so, since 0.46)
+        return build_burst(BurstSays(frame["link"], frame["msg_id"], frame["part"], frame["status"], frame["want"]), level=frame.get("tones", 2 if frame.get("fast") else 0))  # built at the tones the library says (since 0.48; a fast one or a slow one before)
     if kind == "ack":  # an acknowledgment
         return build_ack(frame["link"], frame["msg_id"], frame["part"], frame["status"], ChannelReport(**frame["report"]), level=frame["level"])  # built
     if kind == "ident":  # an identification

@@ -32,6 +32,15 @@ The same burst confirms a lock (the last step of a call-up), keyed by both
 stations' link number. Every burst carries the level the sender asks for;
 the fuller channel report still goes in an acknowledgment frame when the
 last one sent is older than REPORT_EVERY_S (link/params.py).
+
+Since signal version 0.48 a burst may use the tones of L0, L1, L2 or L3
+(9.6, 3.24, 2.16 or 1.08 s): a station sends the one a level below the level
+its partner asked it for (burst_level), and the waiting station looks for
+all four. Measured with tools/burst_study.py --level 1 and --level 3 (white
+noise, 50 bursts a point): the L3 burst recognized every time from -12 to
+-8 dB on a steady path, the L1 burst from -18 to -14 dB; in fading the L3
+burst 41 to 49 times in 50 from -11 to -7 dB, the L1 burst 37 to 49 in 50
+from -18 to -14 dB in moderate fading.
 """
 
 from dataclasses import dataclass  # simple record type
@@ -54,9 +63,11 @@ MARGIN = 2.0  # the best pattern must beat the best pattern saying something dif
 BURST_EARLIEST_S = 0.0  # a burst starts no sooner than this after the waiting station's own frame ends (0.5 s until 0.44R2: on the air on November 28, 2026 the partner's bursts began 1.0 to 1.5 s after the frame ended, about when the waiting station was ready to hear them)
 FAST_LEVEL = 2  # a fast burst uses this level's tones: 0.09 s each, 22 Hz apart, so its 24 tones take 2.16 s (since signal version 0.46)
 FAST_SPEC = LEVELS[FAST_LEVEL]  # the fast burst's tones
-FAST_FROM = 3  # a station acknowledges message frames with fast bursts when its partner has asked it to send at this level or a faster one: the partner then hears it well enough for the shorter tones (tools/burst_study.py --fast)
+FAST_FROM = 3  # until 0.48: a station acknowledged message frames with fast bursts when its partner had asked it to send at this level or a faster one (since 0.48 burst_level chooses among four kinds; kept for the record and for older studies)
 HOPS_PER_TONE = 8  # the start is searched in steps of an eighth of a tone (SEARCH_HOP_S for the slow burst)
 THRESHOLD_FAST = 8.6  # score a fast burst must beat: as for the slow one (its search has more places to start from in the same seconds but fewer frequencies to try: 10,000 searches each of real band noise and white noise put 99.9 % of best scores below 8.1 and 8.2; tools/burst_study.py noise --fast)
+TONE_LEVELS = (0, 1, 2, 3)  # the levels whose tones a burst may use (since signal version 0.48: L1 and L3 tones added to the slow L0 and fast L2 bursts)
+THRESHOLDS = {0: THRESHOLD, 1: THRESHOLD, 2: THRESHOLD_FAST, 3: THRESHOLD_FAST}  # the score each burst must beat (since 0.48; tools/burst_study.py noise --level N)
 BURST_LATEST_S = 8.0  # nor later than this (the partner hears the frame end, searches about once a second, decodes, waits 1 s and keys up; sound cards add delay; 7 s until 0.44R2)
 
 
@@ -101,14 +112,40 @@ def pattern(says):  # the burst's tones
     return np.array(tones, dtype=np.int64)  # the pattern
 
 
-def build_burst(says, fast=False):  # the transmitter
-    """Return the audio of the burst that says `says`: BURST_TONES L0 tones (or, with `fast`, the fast burst's shorter tones, since 0.46), faded in and out like a frame."""
-    return fade_ends(symbols_to_audio(pattern(says), FAST_SPEC if fast else SPEC))  # the tones, as one continuous waveform
+def tone_level(fast=False, level=None):  # which level's tones a burst uses
+    """Return the level whose tones a burst uses: `level` when given (0 to 3, since 0.48), otherwise FAST_LEVEL for a fast burst and 0 for a slow one."""
+    if level is not None:  # named outright
+        return int(level)  # that one
+    return FAST_LEVEL if fast else 0  # the two kinds of 0.46 and 0.47
 
 
-def burst_seconds(fast=False):  # airtime
-    """Return a burst's length on the air, in seconds (9.6; a fast one 2.16)."""
-    return BURST_TONES * (FAST_SPEC if fast else SPEC).seconds  # tones times tone length
+def burst_level(asked):  # which burst acknowledges a partner that asked for `asked`
+    """Return the level whose tones a station's bursts use when its partner has asked it to send at level `asked` (since signal version 0.48).
+
+    The burst goes one level slower than the frames the partner asked for, so
+    the partner hears it with room to spare: L3 tones (1.08 s) when it asked
+    for L4, L2 tones (2.16 s, the fast burst of 0.46) for L3, L1 tones
+    (3.24 s) for L2, and L0 tones (9.6 s) below that. Until 0.48 a partner
+    that asked for L2 was answered with the 9.6-second burst, longer than the
+    8.6-second L2 message it acknowledged, and one that asked for L4 with the
+    2.16-second burst (tools/burst_study.py --level, tools/timing_study.py).
+    """
+    return int(min(max(int(asked) - 1, 0), TONE_LEVELS[-1]))  # one level slower, never below L0 or above the fastest burst
+
+
+def listen_levels(asked):  # which bursts a waiting station looks for
+    """Return the burst levels a station looks for when it asked its partner for level `asked`: the burst that level calls for and every slower one (the partner may hold to fewer levels, which caps what it sends), slowest first (since 0.48)."""
+    return tuple(range(burst_level(asked) + 1))  # L0 up to the one asked for
+
+
+def build_burst(says, fast=False, level=None):  # the transmitter
+    """Return the audio of the burst that says `says`: BURST_TONES L0 tones (or, with `fast`, the fast burst's shorter tones, since 0.46; or, with `level`, that level's tones, since 0.48), faded in and out like a frame."""
+    return fade_ends(symbols_to_audio(pattern(says), LEVELS[tone_level(fast, level)]))  # the tones, as one continuous waveform
+
+
+def burst_seconds(fast=False, level=None):  # airtime
+    """Return a burst's length on the air, in seconds (9.6 at L0 tones, 3.24 at L1, 2.16 at L2 (the fast one), 1.08 at L3)."""
+    return BURST_TONES * LEVELS[tone_level(fast, level)].seconds  # tones times tone length
 
 
 @dataclass  # a plain record
@@ -120,7 +157,12 @@ class Recognized:  # what the search found
     offset_hz: float  # its frequency offset
     score: float  # its rank score
     runner_up: float  # the best score of a pattern saying something different
-    fast: bool = False  # a fast burst (since 0.46)
+    level: int = 0  # the level whose tones it used (since 0.48)
+
+    @property  # computed
+    def fast(self):  # kept for the readers of 0.46
+        """True for any burst shorter than the slow L0 one."""
+        return self.level > 0  # shorter tones than L0's
 
 
 def _points(x, first, last, center_hz=0.0, spec=SPEC):  # the rank points of every window and offset
@@ -140,7 +182,7 @@ def _points(x, first, last, center_hz=0.0, spec=SPEC):  # the rank points of eve
     return out, starts + first  # the tables, and where each window starts
 
 
-def recognize(x, candidates, earliest, latest, center_hz=0.0, threshold=None, margin=None, fast=False):  # the receiver
+def recognize(x, candidates, earliest, latest, center_hz=0.0, threshold=None, margin=None, fast=False, level=None):  # the receiver
     """Return a Recognized for the burst in `x` saying one of `candidates` (BurstSays) and starting between samples `earliest` and `latest`, or None.
 
     The frequency is searched within SEARCH_HZ of `center_hz`: the offset at
@@ -152,11 +194,13 @@ def recognize(x, candidates, earliest, latest, center_hz=0.0, threshold=None, ma
     saying the same verdict with a different level is not a rival, and of two
     close ones the lower level is taken (the safe choice).
 
-    With `fast` the fast burst is looked for instead (since 0.46). The search
+    With `fast` the fast burst is looked for instead (since 0.46); with `level`
+    the burst of that level's tones (since 0.48). The search
     covers only bursts that lie wholly inside `x`, so it can be run on the
     audio received so far and again, from where it stopped, on what comes later.
     """
-    spec = FAST_SPEC if fast else SPEC  # which burst's tones
+    kind = tone_level(fast, level)  # which burst
+    spec = LEVELS[kind]  # its tones
     n = spec.samples  # tone length
     center_hz = float(center_hz) if np.isfinite(center_hz) else 0.0  # no offset known: search around none
     earliest, latest = max(int(earliest), 0), min(int(latest), len(x) - BURST_TONES * n)  # inside the audio
@@ -182,25 +226,28 @@ def recognize(x, candidates, earliest, latest, center_hz=0.0, threshold=None, ma
     says = min((candidates[j] for j in close), key=lambda o: o.want)  # the lowest level among them
     rivals = [scores[j] for j, other in enumerate(candidates) if (other.status, other.part, other.msg_id) != (says.status, says.part, says.msg_id)]  # patterns saying something different
     runner_up = max(rivals) if rivals else -np.inf  # the best of them
-    threshold = (THRESHOLD_FAST if fast else THRESHOLD) if threshold is None else threshold  # the score to beat (a study or a log of misses may ask for the best fit whatever it scores)
+    threshold = THRESHOLDS[kind] if threshold is None else threshold  # the score to beat (a study or a log of misses may ask for the best fit whatever it scores)
     margin = MARGIN if margin is None else margin  # and the lead over a different verdict
     if score <= threshold or score - runner_up < margin:  # not there, or not clear which
         return None  # nothing taken
-    return Recognized(says, start, offset, score, float(runner_up), fast)  # found
+    return Recognized(says, start, offset, score, float(runner_up), kind)  # found
 
 
-def heard(x, listen, earliest, latest, center_hz=0.0, fast=None):  # recognize a burst and report it as an acknowledgment
+def heard(x, listen, earliest, latest, center_hz=0.0, fast=None, levels=None):  # recognize a burst and report it as an acknowledgment
     """Return an RxResult for the burst in `x` saying one of `listen`, as an acknowledgment frame saying the same would be reported, or None.
 
     The report's fields are those of an acknowledgment (link, msg_id, part,
     status, report); the channel report carries only the level asked for
     (its SNR and fading index are NaN: a burst does not carry them). The
     result's own SNR, fading index and spread are measured from the burst,
-    and its `burst` flag is set. Both kinds of burst are looked for, the
-    slow one first, unless `fast` says which (since 0.46).
+    and its `burst` flag is set. Every kind of burst is looked for, the
+    slow one first, unless `fast` says which (since 0.46) or `levels`
+    names the levels whose bursts to look for (since 0.48).
     """
-    for kind in ((False, True) if fast is None else (bool(fast),)):  # each kind of burst wanted
-        found = recognize(x, listen, earliest, latest, center_hz, fast=kind)  # the search
+    if levels is None:  # not named
+        levels = TONE_LEVELS if fast is None else (tone_level(fast),)  # every kind, or the one `fast` says
+    for kind in levels:  # each kind of burst wanted
+        found = recognize(x, listen, earliest, latest, center_hz, level=kind)  # the search
         if found is not None:  # there
             return as_ack(x, found)  # reported
     return None  # nothing heard
@@ -214,7 +261,7 @@ def as_ack(x, found):  # a recognized burst as an acknowledgment
     snr, fade, spread = measure(x, found)  # how it was heard
     says = found.says  # what it says
     fields = {"link": says.link, "msg_id": says.msg_id, "part": says.part, "status": says.status, "report": ChannelReport(float("nan"), float("nan"), 0.0, says.want)}  # as an acknowledgment's fields
-    return RxResult(ok=True, frame_type=FRAME_TYPE_ACK, level=FAST_LEVEL if found.fast else 0, start=float(found.start), offset_hz=found.offset_hz, snr_db=snr, fade_index=fade, spread_hz=spread,  # (continued)
+    return RxResult(ok=True, frame_type=FRAME_TYPE_ACK, level=found.level, start=float(found.start), offset_hz=found.offset_hz, snr_db=snr, fade_index=fade, spread_hz=spread,  # (continued)
                     link=says.link, msg_id=says.msg_id, part=says.part, fields=fields, burst=True, sync_quality=found.score)  # the report
 
 
@@ -222,7 +269,7 @@ def measure(x, found):  # the channel readings of a recognized burst
     """Return (SNR in 2.5 kHz, fading index, Doppler spread in Hz) of a recognized burst, measured like a frame's known tones."""
     from .frame import RxResult, _measure  # the frames' own measurement (imported here: frame.py imports this module's neighbors)
     from .mfsk import noise_level, tone_energies  # the noise per tone position
-    spec = FAST_SPEC if found.fast else SPEC  # the burst's tones
+    spec = LEVELS[found.level]  # the burst's tones
     band = band_energies(x, found.start, BURST_TONES, spec, found.offset_hz)  # every bin of the band, each tone
     result = RxResult()  # a blank report to fill
     _measure(result, band, pattern(found.says), noise_level(tone_energies(band, spec)), spec)  # SNR, fading and spread, as for a frame
