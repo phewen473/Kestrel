@@ -109,16 +109,17 @@ def test_watch_hands_over_a_burst_as_soon_as_it_is_in():  # the live wait keeps 
 
 
 def test_stations_acknowledge_fast_when_asked_for_a_fast_level():  # who sends which burst
-    """A message's acknowledgment is a fast burst when the partner asked this station for L3 or L4, a slow one below that; a lock confirmation is always slow."""
+    """A message's acknowledgment is a burst one level slower than the partner asked this station for (since 0.48): L3 tones for L4, L2 tones (the fast burst of 0.46) for L3, L1 tones for L2, the slow L0 burst below that; a lock confirmation follows the same rule."""
+    expected = ((4, 3, 1.08), (3, 2, 2.16), (2, 1, 3.24), (1, 0, 9.6), (0, 0, 9.6))  # level asked for, the burst's tones, its seconds
     for make in (PythonStation, Station):  # the reference, and the compiled station when the library is in use
         s = make("Q1AAAA", "EM92")  # a station
         s.link, s.want, s.report_at = 5, 2, 0.0  # in a contact, its last full report just sent
-        for level, fast in ((4, True), (3, True), (2, False), (0, False)):  # each level it could be asked for
+        for level, tones, seconds in expected:  # each level it could be asked for
             s.tx_level = level  # asked for it
             tx = s._ack(1.0, 9, 0, ACK_OK, "ack")  # acknowledge a message frame
-            assert tx.note.startswith("fast burst" if fast else "burst") and abs(tx.seconds - (2.16 if fast else 9.6)) < 1e-9 and tx.level == (B.FAST_LEVEL if fast else 0), (make.__name__, level, tx.note)  # the right burst
-    for level, fast in ((4, True), (3, True), (2, False), (0, False)):  # a lock confirmation follows the same rule (since 0.46R1; always slow before)
+            assert tx.note.startswith(f"L{tones} burst" if tones else "burst") and abs(tx.seconds - seconds) < 1e-9 and tx.level == tones, (make.__name__, level, tx.note)  # the right burst
+    for level, tones, seconds in expected:  # a lock confirmation follows the same rule (since 0.46R1; always slow before)
         s = PythonStation("Q1AAAA", "EM92")  # the reference station
         s.link, s.want, s.tx_level = 5, 2, level  # asked for that level by the answer just read
         tx = s._ack(1.0, 0, 1, ACK_LINK, "confirm", burst=True)  # a lock confirmation
-        assert tx.note.startswith("fast burst" if fast else "burst") and abs(tx.seconds - (2.16 if fast else 9.6)) < 1e-9, (level, tx.note)  # 2.16 s on a good path, 9.6 s otherwise
+        assert tx.note.startswith(f"L{tones} burst" if tones else "burst") and abs(tx.seconds - seconds) < 1e-9, (level, tx.note)  # as short as the path allows
