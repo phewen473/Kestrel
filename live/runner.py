@@ -206,15 +206,22 @@ def short_calls_failing(station, notes, now):  # stop short calls early? (since 
     return target  # give way to a long call
 
 
+def has_reading(report):  # does a channel report carry a measurement? (since 0.49)
+    """Return True when `report` holds a real measurement: an SNR and an age. Since 0.44 a station leaves the age out only when it has no reading of the station it reports on, and its SNR field then holds the bottom of the scale (-30 dB), which is not a measurement."""
+    if report is None:  # no report
+        return False  # nothing
+    snr, age = float(getattr(report, "snr_db", float("nan"))), float(getattr(report, "age_s", float("nan")))  # its SNR and how old it is
+    return bool(np.isfinite(snr) and np.isfinite(age))  # both said
+
+
 def their_report(station, result, own_call):  # the partner's report of this station, if `result` carries one (since 0.43)
-    """Return (SNR, level asked for, age in seconds) from an acknowledgment frame of this station's contact or an answer to this station; None for anything else (a burst carries no SNR). The age (since 0.44) is how long before the frame was sent the partner made its measurement, 0 when the report does not say."""
+    """Return (SNR, level asked for, age in seconds) from an acknowledgment frame of this station's contact or an answer to this station; None for anything else (a burst carries no SNR). The age (since 0.44) is how long before the frame was sent the partner made its measurement. A report whose age is not said is None too (since 0.49): since 0.44 a station leaves the age out only when it has no reading of this station, and then the SNR field holds the bottom of the scale, -30 dB, not a measurement (on December 10, 2026 such a report was taken as fresh, closed a new contact and sent two short lines as long notes)."""
     fields = getattr(result, "fields", None) or {}  # a control frame's fields
     report = fields.get("report") if result.ok and not getattr(result, "burst", False) else None  # its full report
-    if report is None or not np.isfinite(report.snr_db):  # none, or no reading
+    if not has_reading(report):  # none, or no reading (its age not said, since 0.49)
         return None  # nothing
-    mine = (result.frame_type == FRAME_TYPE_ACK and station.partner and fields.get("link") == station.link) or (result.frame_type == FRAME_TYPE_ANSWER and fields.get("dest") == own_call)  # about this station
-    age = float(getattr(report, "age_s", float("nan")))  # how old the measurement was when sent (since 0.44)
-    return (float(report.snr_db), int(report.want_level), age if np.isfinite(age) else 0.0) if mine else None  # the reading, the level asked for, and its age
+    mine =(result.frame_type == FRAME_TYPE_ACK and station.partner and fields.get("link") == station.link) or (result.frame_type == FRAME_TYPE_ANSWER and fields.get("dest") == own_call)  # about this station
+    return (float(report.snr_db), int(report.want_level), float(report.age_s)) if mine else None  # the reading, the level asked for, and its age (since 0.44)
 
 
 def s_meter_text(noise_db):  # an S-meter reading in words (since 0.44)

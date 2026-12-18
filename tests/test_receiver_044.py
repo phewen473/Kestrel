@@ -60,12 +60,12 @@ def test_strong_near_miss_points_to_another_signal_version():  # the near-miss l
 
 
 def test_live_loop_dates_a_report_by_its_age():  # the partner's report, as the runner keeps it
-    """their_report gives the report's age (0 when not said), so the live loop dates it when the partner measured it."""
+    """their_report gives the report's age, so the live loop dates it when the partner measured it; a report whose age is not said carries no reading and is None (since 0.49)."""
     station = SimpleNamespace(partner="Q2BB", link=7)  # a station in a contact
     result = RxResult(ok=True, frame_type=FRAME_TYPE_ANSWER, fields={"dest": "Q1AAAA", "report": ChannelReport(-17.0, 0.5, 0.0, 0, 240.0, -30.0)})  # an answer to it
     assert their_report(station, result, "Q1AAAA") == (-17.0, 0, 240.0)  # the SNR, the level and the age
     result.fields["report"] = ChannelReport(-17.0, 0.5, 0.0, 0)  # age not said
-    assert their_report(station, result, "Q1AAAA") == (-17.0, 0, 0.0)  # taken as fresh
+    assert their_report(station, result, "Q1AAAA") is None  # no reading: not a report (since 0.49; taken as fresh before)
 
 
 def test_s_meter_words():  # the partner's noise, as the operator reads it

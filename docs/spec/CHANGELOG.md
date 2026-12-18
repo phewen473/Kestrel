@@ -1,5 +1,14 @@
 # Kestrel specification changelog
 
+## 0.49 (draft) - December 17, 2026
+
+A change to the reference program only: nothing sent on the air changes, the signal version stays 0.48, and 0.49 works with 0.48.
+
+- **On the air, December 10 (80 m, 3582.5 kHz, KO4WSC and KO4WZZ, both on 0.48).** The first contact worked: messages both ways, and most acknowledgments were bursts that were recognized. The second locked at 21:44 local, its confirm burst was answered, and 12 s later the station closed it and sent its two short chat lines as long notes: 11 frames of 64 s, three tries, about 37 minutes of transmitting.
+- **Why.** KO4WZZ's answer carried no reading of KO4WSC. On the air a report with no reading is the bottom of the SNR scale (-30 dB), the largest fading value and an age that is not said (code 7, Section 5.8). The program turned the age not said into "measured just now", so it took the report as a fresh -30 dB and made the switch to long notes (Section 6.16).
+- **Now.** A report whose age is not said is not taken as a measurement anywhere in the program: not for the switch to long notes, not for "they hear you" on the contact bar, and not as a row of the prediction check (prop_check.csv), where such reports had been recorded as -30 dB; four of KO4WSC's twenty "they hear you" rows were -30 dB.
+- Tests: tests/test_no_reading_049.py (the December 10 answer through the live loop's rule and the panel; a real weak reading still moves traffic to long notes); tests/test_receiver_044.py updated (an age not said used to be taken as fresh).
+
 ## 0.48 (draft) - December 10, 2026
 
 A new signal version: both stations of a contact must run 0.48. No frame's layout changes; acknowledgment bursts are made as short as the path allows, so that a lock is confirmed and each message acknowledged sooner. Not yet tried on the air.

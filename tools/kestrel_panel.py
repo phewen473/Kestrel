@@ -66,6 +66,7 @@ from live.bands import add_user_frequency, all_frequencies, band_of, channel_nam
 from live.recorder import Recorder, RecordingSource, TimedSource, recordings_dir  # recording the received audio to WAV files, and numbering every sample received  # noqa: E402
 from live.runner import NearFilter, attach_signal_log, feed_from, log_tick  # which near misses to show, the listener fed with numbered audio, and the signal log connected to it  # noqa: E402
 from live.runner import s_meter_text, strong_unreadable  # an S-meter reading in words, for the partner's noise; a near miss strong enough to be another signal version (since 0.44)  # noqa: E402
+from live.runner import has_reading  # whether a channel report carries a measurement (since 0.49)  # noqa: E402
 from live.signallog import CLIPS_MAX_MB, KEEP_DAYS, Guarded, SignalLog  # the detailed signal log for analysis and debugging  # noqa: E402
 from live.ptt import Ptt  # transmitter keying  # noqa: E402
 from live.rig import RigCtl, RigServer, find_rigctld, list_models, models_for  # rig control through Hamlib's rigctld, and starting rigctld for a chosen radio  # noqa: E402
@@ -2320,8 +2321,9 @@ class Panel:  # the control panel window
                 except (TypeError, ValueError):  # not a number
                     theirs = usual  # the usual figure
                 propcheck.check(call, self.settings["grid"], grid, band, result.snr_db, theirs, noise, on_row=self.prop_gap)  # this station hearing it, in the background
-                report = getattr((result.fields or {}).get("report"), "snr_db", None)  # how it heard this station, when the frame carries a report (since 0.39)
-                if report is not None and np.isfinite(report):  # it does (an acknowledgment burst carries only the level asked for, since 0.43)
+                carried = (result.fields or {}).get("report")  # the report the frame carries, if any
+                report = getattr(carried, "snr_db", None) if has_reading(carried) else None  # how it heard this station; not a report with no reading, whose -30 dB is the bottom of the scale (since 0.49)
+                if report is not None:  # it does (an acknowledgment burst carries only the level asked for, since 0.43)
                     mine = self.power_w()  # this station's power as the radio measured it, if it did
                     propcheck.check(call, self.settings["grid"], grid, band, float(report), float(mine) if mine else usual, noise, direction="out", on_row=self.prop_gap)  # it hearing this station, in the background
 
@@ -2420,6 +2422,8 @@ class Panel:  # the control panel window
         report = fields.get("report") if result.ok else None  # its channel report
         if report is None or getattr(result, "burst", False):  # not a frame that carries one (an acknowledgment burst carries only the level asked for, since 0.43)
             return  # nothing to keep
+        if not has_reading(report):  # the partner has no reading of this station: its -30 dB is the bottom of the scale, not a measurement (since 0.49)
+            return  # nothing to keep
         station = self.station  # the running station
         own = self.settings["call"].strip().upper()  # this station's callsign
         if result.frame_type == FRAME_TYPE_ANSWER and (fields.get("dest") or "").upper() == own:  # an answer or directed call to this station
@@ -2429,7 +2433,7 @@ class Panel:  # the control panel window
         else:  # someone else's
             return  # not about this station
         age = float(getattr(report, "age_s", float("nan")))  # how old the partner's measurement was when it sent it (since 0.44)
-        when = time.time() - (age if age == age else 0.0)  # when the partner measured this station
+        when = time.time() - age  # when the partner measured this station
         self.their_report = (when, sender, float(report.snr_db), float(report.fade_index), int(report.want_level), float(getattr(report, "noise_db", float("nan"))))  # when, who, the SNR, the fading index, the level asked for, and (since 0.44) the partner's own noise
 
     def station_link(self, station):  # the running contact's link number, or None (since 0.42)
