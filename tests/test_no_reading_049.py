@@ -1,8 +1,8 @@
 """Tests for 0.49: a partner's report that carries no reading is not taken as one (live/runner.py their_report).
 
-On December 10, 2026 (80 m, KO4WSC and KO4WZZ) a contact locked at 21:44, and 12 s later
+On December 10, 2026 (80 m, the two test stations) a contact locked at 21:44, and 12 s later
 the station closed it and sent its two short chat lines as long notes, about 37 minutes of
-transmitting. KO4WZZ's answer carried no reading of KO4WSC: on the air that is the bottom of
+transmitting. The partner's answer carried no reading of the station: on the air that is the bottom of
 the scale (-30 dB), the largest fading value and an age that is not said. The age not said
 was taken as "just measured", so the station believed it was heard at -30 dB.
 """
@@ -17,7 +17,7 @@ from modem.control import ChannelReport  # a channel report
 from modem.frame import RxResult  # the receiver's report
 from modem.params import FRAME_TYPE_ANSWER  # the answer frame
 
-NO_READING = ChannelReport(-30.0, 1.75, 0.0, 0, math.nan, math.nan)  # KO4WZZ's answer at 21:44:10 UTC-5 on December 10: no reading of this station
+NO_READING = ChannelReport(-30.0, 1.75, 0.0, 0, math.nan, math.nan)  # the partner's answer at 21:44:10 UTC-5 on December 10: no reading of this station
 
 
 def _answer(report):  # an answer frame to Q1AAAA carrying `report`
@@ -33,7 +33,7 @@ def test_a_lock_made_on_an_empty_report_keeps_its_short_messages():  # the Decem
     s = PythonStation("Q1AAAA", "EM93")  # this station
     s.state, s.partner = "LOCKED", "Q2BB"  # locked with the partner
     s.queue("new signal processor is working a lot better!", "Q2BB")  # the chat lines waiting
-    s.queue("KO4WSC Pat EM93va", "Q2BB")  # (continued)
+    s.queue("Q1AAAA Pat EM93va", "Q2BB")  # (continued)
     got = their_report(s, _answer(NO_READING), "Q1AAAA")  # what the live loop keeps from the answer
     reported = None if got is None else (1000.0 - got[2], got[0], got[1])  # dated as live/runner.py dates it
     assert traffic_too_weak(s, object(), reported, 1000.0) is None  # the lock stays and the lines go as short frames
