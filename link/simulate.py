@@ -84,12 +84,28 @@ def run_link(a, b, path_ab, path_ba, seed=0, limit_s=3600.0, start_s=0.0, listen
                 heard = run_channel(tx.audio, snr_db, rng, path.condition, offset_hz=path.offset_hz)  # what arrives at the far end
             else:  # one has moved to a working frequency and the other has not
                 heard = rng.normal(0.0, 0.01, len(tx.audio))  # the far end hears only noise
+            lead_s = 0.0  # airtime of a burst sent before the frame in the same transmission (a combined reply, since 0.50)
+            if getattr(tx, "lead_kind", "") == "burst":  # a combined reply: the far end hears the burst first, then the message frame
+                lead_s = len(tx.lead) / FS  # the burst and the gap after it
+                listen, listen_hz = awaits.pop(receiver.call, (None, 0.0))  # the burst the far end's own last frame awaited
+                same = sender.tuning(t) == receiver.tuning(t)  # both radios on the same frequency
+                lead = run_channel(tx.lead, snr_db, rng, path.condition, offset_hz=path.offset_hz) if same else rng.normal(0.0, 0.01, len(tx.lead))  # the burst as it arrives
+                burst = burst_heard(lead, listen, int(BURST_EARLIEST_S * FS), int(BURST_LATEST_S * FS), listen_hz) if listen else None  # recognized, or not
+                early = receiver.handle(burst, t + TURNAROUND_S + lead_s) if burst is not None else None  # the far end acts on the burst as soon as it has it
+                if early is not None:  # it took the burst for a plain one and transmits over the message frame: neither station hears the other
+                    events.append({"t": t, "sender": sender.call, "kind": tx.kind, "level": tx.level, "seconds": tx.seconds + lead_s, "snr_db": snr_db, "heard": False, "note": tx.note + " (collided)", "states": (a.state, b.state), "wants": (a.want, b.want)})  # the lost combined reply
+                    events.append({"t": t + lead_s, "sender": receiver.call, "kind": early.kind, "level": early.level, "seconds": early.seconds, "snr_db": float("nan"), "heard": False, "note": early.note + " (collided)", "states": (a.state, b.state), "wants": (a.want, b.want)})  # the transmission that covered it
+                    t += lead_s + max(tx.seconds, early.seconds) + TURNAROUND_S  # both transmissions pass
+                    awaits.clear()  # nothing either awaited can still be heard
+                    sender, tx = None, None  # both stations are left to their timeouts
+                    continue  # back to the clock
+                t += lead_s  # the burst and the gap pass before the frame
             awaits[sender.call] = (tx.listen, tx.listen_hz)  # the burst this frame awaits, if any, and where
             result = hear_reply(receiver, heard, *awaits.pop(receiver.call, (None, 0.0)))  # the far end's receiver has a go (searching for the burst its own last frame awaited)
             t += tx.seconds + TURNAROUND_S  # the frame takes its airtime, then the far end turns round
             reply = receiver.handle(result, t)  # the far end decides what to do
             events.append({  # record what happened
-                "t": t - tx.seconds - TURNAROUND_S, "sender": sender.call, "kind": tx.kind, "level": tx.level, "seconds": tx.seconds,  # (continued)
+                "t": t - tx.seconds - TURNAROUND_S - lead_s, "sender": sender.call, "kind": tx.kind, "level": tx.level, "seconds": tx.seconds + lead_s,  # (continued: a combined reply is timed from its burst, since 0.50)
                 "snr_db": snr_db, "heard": bool(result.ok), "note": tx.note,  # (continued)
                 "states": (a.state, b.state), "wants": (a.want, b.want),  # (continued)
             })  # end of the event

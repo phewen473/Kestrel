@@ -68,6 +68,8 @@ HOPS_PER_TONE = 8  # the start is searched in steps of an eighth of a tone (SEAR
 THRESHOLD_FAST = 8.6  # score a fast burst must beat: as for the slow one (its search has more places to start from in the same seconds but fewer frequencies to try: 10,000 searches each of real band noise and white noise put 99.9 % of best scores below 8.1 and 8.2; tools/burst_study.py noise --fast)
 TONE_LEVELS = (0, 1, 2, 3)  # the levels whose tones a burst may use (since signal version 0.48: L1 and L3 tones added to the slow L0 and fast L2 bursts)
 THRESHOLDS = {0: THRESHOLD, 1: THRESHOLD, 2: THRESHOLD_FAST, 3: THRESHOLD_FAST}  # the score each burst must beat (since 0.48; tools/burst_study.py noise --level N)
+MORE_MIX = 0x4D4F5245  # mixed into the seed of a burst that says a message frame follows it ("MORE"; since signal version 0.50)
+COMBINED_GAP_S = 0.3  # silence between such a burst and the message frame that follows it in the same transmission (since signal version 0.50)
 BURST_LATEST_S = 8.0  # nor later than this (the partner hears the frame end, searches about once a second, decodes, waits 1 s and keys up; sound cards add delay; 7 s until 0.44R2)
 
 
@@ -80,6 +82,7 @@ class BurstSays:  # one thing a burst can say
     part: int  # the part number (for a lock confirmation: its code, OFFER_REPLY or OFFER_TURN)
     status: int  # the verdict: ACK_OK, ACK_RESEND, ACK_HAVE_IT, or ACK_LINK for a lock confirmation
     want: int  # the level the sender asks for (0-4)
+    more: bool = False  # True when a message frame from the same station follows the burst in the same transmission (the combined reply, since signal version 0.50)
 
 
 def _xorshift32(state):  # the random-number routine (as modem/ldpc.py)
@@ -91,9 +94,11 @@ def _xorshift32(state):  # the random-number routine (as modem/ldpc.py)
 
 
 def seed_of(says):  # the burst's seed
-    """Return the 32-bit seed of a burst: its fields packed as link (16 bits) | message (10) | part (3) | status (2) | level (3), mixed with the constant 0x4B455342 ("KESB")."""
+    """Return the 32-bit seed of a burst: its fields packed as link (16 bits) | message (10) | part (3) | status (2) | level (3), mixed with the constant 0x4B455342 ("KESB"), and with MORE_MIX as well when the burst says a message frame follows it (since 0.50)."""
     word = (says.link & 0xFFFF) << 18 | (says.msg_id & 0x3FF) << 8 | (says.part & 0x7) << 5 | (says.status & 0x3) << 3 | (says.want & 0x7)  # 34 bits of fields
     seed = (word ^ (word >> 32) ^ 0x4B455342) & 0xFFFFFFFF  # folded to 32 bits and mixed with the constant
+    if getattr(says, "more", False):  # a message frame follows this burst (since signal version 0.50)
+        seed ^= MORE_MIX  # a different pattern altogether, so "a frame follows" is never taken for the plain burst
     return seed or 0x4B455342  # never zero (xorshift would stay at zero)
 
 
@@ -182,6 +187,11 @@ def _points(x, first, last, center_hz=0.0, spec=SPEC):  # the rank points of eve
     return out, starts + first  # the tables, and where each window starts
 
 
+def _verdict(says):  # what a burst says apart from the level asked for
+    """Return the part of `says` that two patterns must share to count as the same verdict: status, part, message number and (since 0.50) whether a message frame follows."""
+    return (says.status, says.part, says.msg_id, bool(getattr(says, "more", False)))  # everything but the level
+
+
 def recognize(x, candidates, earliest, latest, center_hz=0.0, threshold=None, margin=None, fast=False, level=None):  # the receiver
     """Return a Recognized for the burst in `x` saying one of `candidates` (BurstSays) and starting between samples `earliest` and `latest`, or None.
 
@@ -222,9 +232,9 @@ def recognize(x, candidates, earliest, latest, center_hz=0.0, threshold=None, ma
             best = (float(s[i, c]), int(c), int(starts[begins[i]]), float(f))  # kept
     score, c, start, offset = best  # the winner
     says = candidates[c]  # what it says
-    close = [j for j, other in enumerate(candidates) if (other.status, other.part, other.msg_id) == (says.status, says.part, says.msg_id) and scores[j] >= score - MARGIN]  # the same verdict at other levels, nearly as good
+    close = [j for j, other in enumerate(candidates) if _verdict(other) == _verdict(says) and scores[j] >= score - MARGIN]  # the same verdict at other levels, nearly as good
     says = min((candidates[j] for j in close), key=lambda o: o.want)  # the lowest level among them
-    rivals = [scores[j] for j, other in enumerate(candidates) if (other.status, other.part, other.msg_id) != (says.status, says.part, says.msg_id)]  # patterns saying something different
+    rivals = [scores[j] for j, other in enumerate(candidates) if _verdict(other) != _verdict(says)]  # patterns saying something different
     runner_up = max(rivals) if rivals else -np.inf  # the best of them
     threshold = THRESHOLDS[kind] if threshold is None else threshold  # the score to beat (a study or a log of misses may ask for the best fit whatever it scores)
     margin = MARGIN if margin is None else margin  # and the lead over a different verdict
@@ -260,7 +270,7 @@ def as_ack(x, found):  # a recognized burst as an acknowledgment
     from .params import FRAME_TYPE_ACK  # the acknowledgment's frame type
     snr, fade, spread = measure(x, found)  # how it was heard
     says = found.says  # what it says
-    fields = {"link": says.link, "msg_id": says.msg_id, "part": says.part, "status": says.status, "report": ChannelReport(float("nan"), float("nan"), 0.0, says.want)}  # as an acknowledgment's fields
+    fields = {"link": says.link, "msg_id": says.msg_id, "part": says.part, "status": says.status, "report": ChannelReport(float("nan"), float("nan"), 0.0, says.want), "more": bool(getattr(says, "more", False))}  # as an acknowledgment's fields, with whether a message frame follows (since 0.50)
     return RxResult(ok=True, frame_type=FRAME_TYPE_ACK, level=found.level, start=float(found.start), offset_hz=found.offset_hz, snr_db=snr, fade_index=fade, spread_hz=spread,  # (continued)
                     link=says.link, msg_id=says.msg_id, part=says.part, fields=fields, burst=True, sync_quality=found.score)  # the report
 

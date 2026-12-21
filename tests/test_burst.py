@@ -83,6 +83,7 @@ def _contact(make, bursts=True):  # one simulated contact
     """Return (a, b, events) for A beaconing, B answering, and a message each way at a middling SNR."""
     a, b = make("Q1AAAA", "EM92"), make("Q2BB", "FN31")  # two stations
     a.bursts = b.bursts = bursts  # bursts on or off
+    a.combine = b.combine = False  # each acknowledgment on its own, so that it can be looked at (the combined reply of 0.50 has its own tests, tests/test_combined_050.py)
     a.beacon()  # A calls
     b.listen()  # B answers
     a.queue("FIRST MESSAGE FROM A")  # traffic
@@ -112,7 +113,8 @@ def test_message_bursts_need_a_recent_full_report():  # the report still goes, n
     tx = s._ack(400.0, 5, 0, ACK_OK, "ack")  # five minutes on
     assert not tx.note.startswith("burst") and s.report_at == 400.0  # a frame, and the clock restarts
     listen = s._listen_for(7, 1)  # what a frame of message 7 part 1 awaits
-    assert {(x.msg_id, x.status) for x in listen} == {(7, ACK_OK), (7, ACK_HAVE_IT), (0, ACK_RESEND)} and len(listen) == 9  # three verdicts at three levels
+    assert {(x.msg_id, x.status) for x in listen} == {(7, ACK_OK), (7, ACK_HAVE_IT), (0, ACK_RESEND)} and len(listen) == 12  # three verdicts at three levels, and (since 0.50) "received, a frame follows" at each level
+    assert sum(x.more for x in listen) == 3 and all(x.status == ACK_OK for x in listen if x.more)  # only "received" can announce a frame
 
 
 def test_long_notes_take_over_when_the_partner_hears_too_little():  # the switch to long notes

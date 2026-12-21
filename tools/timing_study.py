@@ -200,7 +200,7 @@ class Ptt:  # the transmit switch
         self.clock.sleep(self.unkey_s)  # the radio and the logging take a moment
 
 
-def run_contact(snr_ab, snr_ba, condition="awgn", seed=1, messages=("HELLO 1", "HELLO 2", "HELLO 3"), replies=("ROGER 1", "ROGER 2"), limit_s=900.0, key_s=0.1, unkey_s=0.3, offset_hz=0.4, python=False):  # one contact, beacon to close
+def run_contact(snr_ab, snr_ba, condition="awgn", seed=1, messages=("HELLO 1", "HELLO 2", "HELLO 3"), replies=("ROGER 1", "ROGER 2"), limit_s=900.0, key_s=0.1, unkey_s=0.3, offset_hz=0.4, python=False, combine=True):  # one contact, beacon to close
     """Run one contact between a beaconing station Q1AAAA and an answering station Q2BBBB; return the timeline and the measurements.
 
     `snr_ab` is the SNR at which Q2BBBB hears Q1AAAA, `snr_ba` the other
@@ -216,6 +216,7 @@ def run_contact(snr_ab, snr_ba, condition="awgn", seed=1, messages=("HELLO 1", "
     runner.time = shim  # the live loop now runs on simulated time
     make = PythonStation if python else Station  # which kind of station
     a, b = make("Q1AAAA", "EM92"), make("Q2BBBB", "EM73")  # the two stations
+    a.combine = b.combine = combine  # with the combined reply of 0.50, or without it (as 0.48 and 0.49 worked)
     a.beacon()  # Q1AAAA calls
     b.listen()  # Q2BBBB listens and answers
     for text in messages:  # Q1AAAA's messages
@@ -314,18 +315,21 @@ def main(argv=None):  # the command line
     parser.add_argument("--condition", default="awgn", help="fading condition with --snr: awgn, good, moderate or poor")  # its fading
     parser.add_argument("--seeds", type=int, default=2, help="runs per path, each with its own random numbers")  # repeats
     parser.add_argument("--python", action="store_true", help="run the Python reference stations instead of the compiled ones")  # which stations
+    parser.add_argument("--plain", action="store_true", help="turn the combined reply of 0.50 off (acknowledgments and messages as separate transmissions, as in 0.48)")  # the comparison
+    parser.add_argument("--each", type=int, default=0, help="messages each way, of about 30 characters (default: the standard three one way and two back, of 7 characters)")  # a chat
     parser.add_argument("--csv", default=None, help="also write one row per run to this CSV file")  # the table
     parser.add_argument("--verbose", action="store_true", help="print every run's timeline")  # detail
     args = parser.parse_args(argv)  # read them
     scenarios = [(f"{args.snr:+.0f} dB {args.condition}", args.snr, args.snr, args.condition)] if args.snr is not None else SCENARIOS  # which paths
-    keys = ["beacon_s", "identify_after_start_s", "identify_after_end_s", "identify_all_after_end_s", "lock_s", "callup_s", "message_airtime_s", "message_gap_s", "message_gap_mean_s", "traffic_s", "messages_sent"]  # the columns
+    keys = ["total_s", "beacon_s", "identify_after_start_s", "identify_after_end_s", "identify_all_after_end_s", "lock_s", "callup_s", "message_airtime_s", "message_gap_s", "message_gap_mean_s", "traffic_s", "messages_sent"]  # the columns
     rows = []  # every run's figures
     for name, ab, ba, condition in scenarios:  # each path
         for seed in range(1, args.seeds + 1):  # each run
-            out = run_contact(ab, ba, condition, seed=seed, python=args.python)  # one contact
+            traffic = {"messages": tuple(f"LINE {i + 1} FROM THE CALLING STATION" for i in range(args.each)), "replies": tuple(f"LINE {i + 1} FROM THE ANSWERING ONE" for i in range(args.each))} if args.each else {}  # a chat of longer lines, when asked for
+            out = run_contact(ab, ba, condition, seed=seed, python=args.python, combine=not args.plain, **traffic)  # one contact
             row = {"path": name, "seed": seed, **{k: out.get(k, float("nan")) for k in keys}, "delivered": len(out["delivered_a"]) + len(out["delivered_b"]), "errors": ";".join(out["errors"])}  # its figures
             rows.append(row)  # kept
-            print(f"{name:24s} seed {seed}: " + ", ".join(f"{k} {row[k]:.1f}" for k in keys if isinstance(row[k], float)) + f", delivered {row['delivered']}/5" + (f", ERRORS {row['errors']}" if row["errors"] else ""))  # one line
+            print(f"{name:24s} seed {seed}: " + ", ".join(f"{k} {row[k]:.1f}" for k in keys if isinstance(row[k], float)) + f", delivered {row['delivered']}/{2 * args.each or 5}" + (f", ERRORS {row['errors']}" if row["errors"] else ""))  # one line
             if args.verbose:  # the whole timeline
                 for t, call, kind, what in out["log"]:  # each entry
                     if kind != "heard":  # the transmitter and the log lines say enough
@@ -333,7 +337,7 @@ def main(argv=None):  # the command line
     print("\nmeans over the runs of each path:")  # the summary
     for name, _, _, _ in scenarios:  # each path
         mine = [row for row in rows if row["path"] == name]  # its runs
-        print(f"{name:24s} " + ", ".join(f"{k} {np.nanmean([row[k] for row in mine]):.1f}" for k in ("identify_after_end_s", "lock_s", "callup_s", "message_gap_s", "message_gap_mean_s", "traffic_s")) + f", delivered {sum(row['delivered'] for row in mine)}/{5 * len(mine)}")  # one line: the averages
+        print(f"{name:24s} " + ", ".join(f"{k} {np.nanmean([row[k] for row in mine]):.1f}" for k in ("identify_after_end_s", "lock_s", "callup_s", "message_gap_s", "message_gap_mean_s", "traffic_s", "total_s")) + f", delivered {sum(row['delivered'] for row in mine)}/{(2 * args.each or 5) * len(mine)}")  # one line: the averages
     if args.csv:  # a table is wanted
         with open(args.csv, "w", newline="") as f:  # the file
             writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()))  # its columns

@@ -111,6 +111,7 @@ def test_an_offered_turn_is_declined_with_a_burst_in_a_contact(make):  # the sam
     a.beacon()  # A beacons
     b.listen()  # B listens, and will answer
     a.queue("One message, then the turn is offered.")  # A's only message
+    a.combine = b.combine = False  # the offer itself is under test: with the combined reply of 0.50 a plain burst already says B has nothing to send, and no offer is made
     events = run_link(a, b, GOOD, GOOD, seed=35)  # the contact
     offers = [index for index, event in enumerate(events) if event["kind"] == "offer"]  # where A offered the turn
     assert offers and b.inbox == ["One message, then the turn is offered."]  # the message arrived and the turn was offered

@@ -1,5 +1,17 @@
 # Kestrel specification changelog
 
+## 0.50 (draft) - December 20, 2026
+
+A new signal version: both stations of a contact must run 0.50. No frame's layout changes; one new kind of acknowledgment burst is added, and what a plain burst means is widened. Not yet tried on the air.
+
+- **The combined reply (Sections 5.11 and 6.5).** A station that has just received a message frame, and has a message frame of its own ready for its partner, sends the acknowledgment burst and that frame in one transmission, 0.3 s apart. The burst says "received, a frame follows" and has its own pattern (the burst's seed XOR 4D4F5245 hexadecimal). The station that hears it waits for the frame instead of sending.
+- **A plain burst says "nothing to send".** A station with traffic waiting never acknowledges "received" with a plain burst, so the station that gets one knows its partner is empty and no longer offers it the turn.
+- **A missed burst no longer costs the message behind it.** A station waiting for an acknowledgment that reads its partner's message frame instead takes the message and sends its own frame again with the reply. The reference program holds a frame back, when it would be sent again for want of an acknowledgment, while a frame whose header has been read is still arriving.
+- **Why this and not a timetable.** Timed transmission windows agreed at the lock were modeled first (tools/schedule_study.py). Fixed windows took 34 to 82 % longer whenever traffic went mostly one way; windows that end with their transmission gained 8 to 11 % in two-way chat, and that gain came from the acknowledgment and the next message sharing a transmission, not from the timetable. The combined reply takes that gain on its own.
+- **Measured** in the live program on a simulated clock (tools/timing_study.py --each 4, with and without --plain; ten runs a path, results/timing_study_0.50.csv and timing_study_0.50_plain.csv): from the lock to the last delivery 62.4 to 54.7 s on a strong path (12 % sooner), 117.6 to 117.2 s in moderate fading (runs from 84 to 149 s with it and 93 to 153 s without: no change that ten runs can show) and 153.1 to 149.1 s on a weak one (-11 dB, 3 % sooner); 80 of 80 messages delivered each way of working. On paths that need L0 (-13 to -16 dB, link simulator, nine contacts) no gain: the frames are too long for a saved change of direction to show. Traffic one way only is unchanged.
+- **Found by that study and fixed before release:** a station that heard "a frame follows", read the frame damaged and asked for it again then sent its own next message over the resend; it now gives up the turn the moment the burst announces a frame (tests/test_combined_050.py).
+- Reference program: link/station.py (`_can_combine`, `_ack_with_message`, the "more" wait) and cpp/src/station.cpp (library interface 24); modem/burst.py (`BurstSays.more`); live/runner.py (`station.hearing`); link/simulate.py; tools/timing_study.py (`--plain`, `--each`); tools/schedule_study.py. Tests: tests/test_combined_050.py.
+
 ## 0.49 (draft) - December 17, 2026
 
 A change to the reference program only: nothing sent on the air changes, the signal version stays 0.48, and 0.49 works with 0.48.

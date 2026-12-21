@@ -142,7 +142,7 @@ def describe(result):  # one line about a received frame
         return f"heard a {name} at {level_name(result.level)} that failed its check ({result.snr_db:+.0f} dB)"  # say so
     if getattr(result, "burst", False):  # an acknowledgment burst (since 0.43)
         f = result.fields or {}  # what it says
-        return f"heard acknowledgment burst, {result.snr_db:+.1f} dB, offset {result.offset_hz:+.1f} Hz: link {f.get('link')}, msg {f.get('msg_id')}, part {f.get('part')}, status {f.get('status')}, wants L{f['report'].want_level if f.get('report') is not None else '?'}"  # what it said
+        return f"heard acknowledgment burst, {result.snr_db:+.1f} dB, offset {result.offset_hz:+.1f} Hz: link {f.get('link')}, msg {f.get('msg_id')}, part {f.get('part')}, status {f.get('status')}, wants L{f['report'].want_level if f.get('report') is not None else '?'}{'; a message frame follows' if f.get('more') else ''}"  # what it said (and, since 0.50, whether the partner's own message frame follows it)
     line = f"heard {name} at {level_name(result.level)}, {result.snr_db:+.1f} dB, offset {result.offset_hz:+.1f} Hz, fading {result.fade_index:.2f}"  # the measurements
     spread = getattr(result, "spread_hz", float("nan"))  # the Doppler spread read from the tones (since 0.35)
     if spread == spread:  # read (not NaN)
@@ -430,7 +430,8 @@ def run_station(station, source, sink, ptt, say=print, limit_s=None, stay_on=Fal
         if on_progress is not None:  # the caller shows a frame strip (since 0.37)
             on_progress(report)  # passed on
 
-    listener.on_progress = progress if (listen_first or on_progress is not None) else None  # the frame strip, and the frames this station must not transmit over
+    listener.on_progress = progress  # the frame strip, and the frames this station must not transmit over (always followed since 0.50: a frame resent for want of an acknowledgment waits for one that is arriving)
+    station.hearing = lambda: time.monotonic() < arriving[0]  # the station asks before it sends a frame again: is a Kestrel frame whose header has been read still arriving? (since 0.50: it may be the message of a combined reply whose burst was missed)
     listener.expect = lambda: (station.call, [station.target, station.partner] + list(expect() if expect is not None else ()))  # this station's callsign, and those it expects: the one it calls, its partner, and any the caller adds (since 0.31R1)
     started = time.monotonic()  # the moment the clock starts
     watch = ChannelWatch() if listen_first else None  # listens for other signals on the frequency

@@ -40,7 +40,7 @@ from modem import (  # the modem: frames, reports, planner
     control_seconds, frame_seconds, join_parts, link_id, plan_at_level, receive,  # (continued)
 )  # end of the import list
 from modem.address import clean_call  # tidies a callsign
-from modem.burst import BurstSays, build_burst, burst_level  # acknowledgment bursts (since 0.43; the fast ones since 0.46; matched to the partner's level since 0.48)
+from modem.burst import COMBINED_GAP_S, BurstSays, build_burst, burst_level  # acknowledgment bursts (since 0.43; the fast ones since 0.46; matched to the partner's level since 0.48; the gap before a message frame that follows one since 0.50)
 from modem.powersteps import build_steps  # power steps sent just before a beacon (since 0.38)
 from modem.params import (  # frame type numbers and the airtime limit
     AIRTIME_POOR_CAP_S, FRAME_TYPE_ACK, FRAME_TYPE_ADDRESSED, FRAME_TYPE_ANSWER, FRAME_TYPE_BEACON, FRAME_TYPE_IDENT, FRAME_TYPE_LINK, FRAME_TYPE_NOTICE, FS,  # (continued)
@@ -77,6 +77,7 @@ class Transmission:  # one frame the station wants on the air
     lead: np.ndarray = None  # audio sent just before the frame, in the same transmission: a beacon's power steps (since 0.38); None for none
     listen_hz: float = 0.0  # where to look for that burst: the frequency offset the partner's frames have been arriving at (since 0.43)
     listen: list = None  # what an acknowledgment burst answering this frame could say (modem.burst.BurstSays), for whoever runs the radio to search for after it; None when no burst is awaited (since 0.43)
+    lead_kind: str = ""  # what the audio before the frame is: "" for a beacon's power steps, "burst" for the acknowledgment burst of a combined reply (since 0.50)
 
     @property  # computed from the audio
     def seconds(self):  # airtime
@@ -186,6 +187,8 @@ class PythonStation:  # the link rules for one station, in Python (the reference
         self.available = True  # the operator is available for contacts; when False the station's beacons say so and a directed call gets one short "not available" reply
         self.answer_calls = True  # a listening station answers directed calls by itself; when False only calls it is expecting are answered, and the operator chooses for the rest
         self.bursts = True  # acknowledge with bursts where the rules allow (since 0.43; tests may turn it off)
+        self.combine = True  # the combined reply: acknowledge a message frame and send this station's own next message frame in one transmission (since 0.50; tests may turn it off)
+        self.hearing = None  # set by whoever runs the radio: a function saying whether a Kestrel frame whose header has been read is still arriving (since 0.50); None when nobody can say
         self.report_at = -1e9  # when this station last sent its partner a full channel report (an acknowledgment frame or an answer), since 0.43
         self.heard_time = -1e9  # when last_result was heard, for the age its report carries (since 0.44)
         self.clock_now = 0.0  # the time of the frame being handled (since 0.44)
@@ -446,15 +449,40 @@ class PythonStation:  # the link rules for one station, in Python (the reference
         self.last_activity = now + tx.seconds  # this station was last active when the frame ends
         return tx  # hand it to whoever runs the radio
 
-    def _ack(self, now, msg_id, part, status, kind, expects=None, reply_s=0.0, burst=False):  # prepare an acknowledgment
+    def _ack(self, now, msg_id, part, status, kind, expects=None, reply_s=0.0, burst=False, frame=False):  # prepare an acknowledgment (`frame`: never a burst, since 0.50)
         """Return an acknowledgment: a burst (modem/burst.py) when `burst` is set (a lock confirmation the partner awaits as one) or when it answers a message frame and this station's last full report is recent (REPORT_EVERY_S); otherwise an acknowledgment frame, which carries the full report."""
-        if self.bursts and (burst or (status in (ACK_OK, ACK_RESEND) and now - self.report_at < REPORT_EVERY_S)):  # a burst will do (since 0.43); "already have it" always goes as a frame (since 0.44R2): the partner sent the message again, so it missed the earlier acknowledgment, burst or not
+        if self.bursts and not frame and (burst or (status in (ACK_OK, ACK_RESEND) and now - self.report_at < REPORT_EVERY_S)):  # a burst will do (since 0.43); "already have it" always goes as a frame (since 0.44R2): the partner sent the message again, so it missed the earlier acknowledgment, burst or not
             tones = self._burst_tones()  # one level slower than the partner asked this station for (since 0.48; until then the fast L2 burst for L3 or L4 and the slow L0 one otherwise)
             audio = build_burst(BurstSays(self.link, msg_id, part, status, self.want), level=tones)  # 24 tones fixed by everything it says
             return self._send(now, audio, kind, tones, expects, reply_s, f"{'' if tones == 0 else f'L{tones} '}burst, wants L{self.want}", self._listen_offer(expects))  # at that level's tones (an offer of the turn may be declined with a burst, since 0.47)
         self.report_at = now  # a full report goes out
         audio = build_ack(self.link, msg_id, part, status, self._report(now), level=self.tx_level)  # at the level the partner asked for (the report with its age, since 0.44)
         return self._send(now, audio, kind, self.tx_level, expects, reply_s, f"wants L{self.want}", self._listen_offer(expects))  # note the level being asked for (an offer of the turn may be declined with a burst, since 0.47)
+
+    def _can_combine(self, now, status):  # may the acknowledgment of a message frame carry this station's own next message frame? (since 0.50)
+        """Return True when the acknowledgment about to be sent can be a combined reply: the frame was received (ACK_OK), a burst acknowledges it (bursts in use, the last full report recent), no identification or move is due first, and a message of this station's own for the partner is under way or waiting."""
+        if not (self.combine and self.bursts and status == ACK_OK and now - self.report_at < REPORT_EVERY_S):  # switched off, or the acknowledgment must be a frame
+            return False  # a plain acknowledgment
+        if now - self.last_ident >= IDENT_EVERY_S or (self.move_to_hz and self.can_move and not self.moved):  # an identification or a move proposal comes before any traffic
+            return False  # a plain acknowledgment; the turn rules deal with those
+        return self._ready()  # a message frame is ready to go
+
+    def _ready(self):  # has this station a message frame to send its partner now? (since 0.50)
+        """Return True when a message is under way or one is waiting for the partner (its own message, or mail)."""
+        return bool(self.plan and self.part_index < len(self.plan)) or self._has_traffic()  # under way, or waiting
+
+    def _ack_with_message(self, now, msg_id, part):  # the combined reply (since 0.50)
+        """Return one transmission that acknowledges the message frame just received with a burst saying "a frame follows", then, after COMBINED_GAP_S of silence, sends this station's own next message frame; the station then waits for that frame's acknowledgment."""
+        tones = self._burst_tones()  # the burst's tones, as for any acknowledgment burst
+        burst = build_burst(BurstSays(self.link, msg_id, part, ACK_OK, self.want, True), level=tones)  # "received, and a message frame follows"
+        lead = np.concatenate([burst, np.zeros(int(round(COMBINED_GAP_S * FS)))])  # the burst, then the gap
+        self.my_turn = True  # this station sends traffic of its own now
+        tx = self._next(now)  # its next message frame, awaiting its own acknowledgment
+        tx.lead, tx.lead_kind = lead, "burst"  # the burst goes out first, in the same transmission
+        tx.note = f"after {'' if tones == 0 else f'L{tones} '}burst; {tx.note}"  # said in the log
+        self.deadline += len(lead) / FS  # the reply is waited for from the end of the whole transmission
+        self.last_activity += len(lead) / FS  # which is when this station was last active
+        return tx  # the combined reply
 
     def _burst_tones(self):  # which burst this station sends (since 0.48)
         """Return the level whose tones this station's bursts use: one level slower than the partner asked it to send at (modem/burst.py burst_level), and one level slower again for each message frame the partner has sent twice in this contact (it missed an acknowledgment), never below L0."""
@@ -470,6 +498,8 @@ class PythonStation:  # the link rules for one station, in Python (the reference
     def _listen_for(self, msg_id, part):  # what the acknowledgment of a message frame could say (since 0.43)
         """Return the bursts that could acknowledge message `msg_id` part `part`: received or already held (that message number), or send again (number 0: a failed frame's number is unknown), at any shared level."""
         says = [BurstSays(self.link, msg_id, part, status, w) for status in (ACK_OK, ACK_HAVE_IT) for w in self.allowed]  # received, or already held
+        if self.combine:  # the partner may answer with a combined reply (since 0.50)
+            says += [BurstSays(self.link, msg_id, part, ACK_OK, w, True) for w in self.allowed]  # received, and a message frame of the partner's own follows the burst
         return says + [BurstSays(self.link, 0, part, ACK_RESEND, w) for w in self.allowed]  # or send again
 
     def _listen_offer(self, expects):  # what may decline an offer of the turn as a burst (since 0.47)
@@ -606,7 +636,8 @@ class PythonStation:  # the link rules for one station, in Python (the reference
         if self.state == "RELEASED":  # the contact is over
             return None  # stay silent
         if not result.ok:  # the frame did not decode
-            if result.reason == "body check failed" and result.frame_type in (FRAME_TYPE_LINK, FRAME_TYPE_ADDRESSED) and self.state in LOCKED_STATES and self.pending is None:  # a message frame (or mail) arrived damaged
+            if result.reason == "body check failed" and result.frame_type in (FRAME_TYPE_LINK, FRAME_TYPE_ADDRESSED) and self.state in LOCKED_STATES and self.pending in (None, "more"):  # a message frame (or mail) arrived damaged (also the frame a combined reply's burst announced, since 0.50)
+                self.pending = None  # the frame that was announced has come, damaged
                 self._note(result, failed=True)  # take in its measurements and ask for a slower level
                 self._say(now, f"frame failed its check; asking for L{self.want} and a resend")  # explain
                 return self._ack(now, 0, result.part, ACK_RESEND, "ack")  # ask for it again
@@ -802,6 +833,7 @@ class PythonStation:  # the link rules for one station, in Python (the reference
         self._note(result, failed=False)  # a clean frame from the partner: take in its measurements
         if self.pending != "ack":  # not waiting for an acknowledgment
             return None  # nothing to do
+        follows = bool(fields.get("more")) and status == ACK_OK  # a combined reply: the partner's own message frame follows this burst (since 0.50)
         self.pending = None  # the wait is over
         self.misses = 0  # the partner is answering
         if self.state == "DEGRADED":  # the lock is recovering
@@ -825,6 +857,13 @@ class PythonStation:  # the link rules for one station, in Python (the reference
                     self.mail.own_done(number)  # it no longer waits anywhere (carriers are told by receipt)
                 self._say(now, f"message {self.current_id} delivered")  # explain
             self.plan = []  # nothing under way
+        if self.combine and getattr(result, "burst", False) and status == ACK_OK and not follows:  # a plain burst from a partner that would have sent its own message with it if it had one (since 0.50)
+            self.peer_empty = True  # so it has nothing to send: no need to offer it the turn
+        if follows:  # the partner is sending a message frame right now (since 0.50)
+            self.pending = "more"  # wait for it instead of transmitting over it
+            self.my_turn = False  # the partner is sending: nothing of this station's goes out unasked until its frame has been dealt with (without this a station that asked for a damaged announced frame again sent its next message over the resend)
+            self.deadline = now + COMBINED_GAP_S + self._longest_reply() + TURNAROUND_S + self.reply_margin  # the longest frame it could be, and the usual allowance
+            return None  # nothing to send until it has arrived
         return self._next(now)  # carry on
 
     def _job_done(self, now, status):  # a piece of mail has been taken in full by the partner
@@ -937,9 +976,13 @@ class PythonStation:  # the link rules for one station, in Python (the reference
         """Return False if the frame should be ignored because this station keeps the turn; otherwise update the turn and idle state and return True."""
         if self.state == "IDLE":  # the confirmation was missed, but a frame with this link number proves the lock
             self.state = "LOCKED"  # so lock
-        if self.pending in ("confirm", "offer"):  # the partner's message answers a pending confirmation or turn offer
+        if self.pending in ("confirm", "offer", "more"):  # the partner's message answers a pending confirmation or turn offer, or is the frame its burst announced (since 0.50)
             self.pending = None  # the wait is over
             self.misses = 0  # the partner is answering
+        elif self.combine and self.pending == "ack":  # a message arrived while this station waited for an acknowledgment: most likely a combined reply whose burst was missed (since 0.50)
+            self._say(now, "partner's message heard while waiting for an acknowledgment; taking it and sending the frame again")  # explain
+            self.pending = None  # stop waiting: the frame goes again with the reply, and the partner says if it already has it
+            self.misses = 0  # the partner is plainly there
         elif not self._gives_way(now):  # a message arrived while this station was sending its own
             return False  # the beaconing station carries on with its own exchange
         self.my_turn = False  # the partner has the turn
@@ -972,6 +1015,10 @@ class PythonStation:  # the link rules for one station, in Python (the reference
                 self.mail.mark_handled(self.partner, result.msg_id)  # and, beyond this contact, so a copy carried by another station is not delivered again
                 del self.partial[result.msg_id]  # the parts are no longer needed
                 self._say(now, f"received message {result.msg_id}: {whole[:40]!r}")  # explain
+        if self._can_combine(now, status):  # this station has a message of its own for the partner (since 0.50)
+            return self._ack_with_message(now, result.msg_id, result.part)  # acknowledge and send it in one transmission
+        if self.combine and status == ACK_OK and self._ready():  # traffic is waiting but cannot follow this acknowledgment (an identification or a move comes first, or the full report is due)
+            return self._ack(now, result.msg_id, result.part, status, "ack", frame=True)  # so it goes as a frame: a plain burst would tell the partner this station has nothing to send (since 0.50)
         return self._ack(now, result.msg_id, result.part, status, "ack")  # acknowledge, with a report and the level wanted next
 
     def _on_ident(self, result, now):  # an identification was heard
@@ -1011,6 +1058,8 @@ class PythonStation:  # the link rules for one station, in Python (the reference
         if self.pending is not None:  # waiting for a reply
             if now < self.deadline:  # and there is still time
                 return None  # keep waiting
+            if self.pending == "ack" and self.hearing is not None and self.hearing():  # a Kestrel frame is arriving: perhaps the message of a combined reply whose burst was missed (since 0.50)
+                return None  # let it finish before sending anything over it
             return self._timed_out(now)  # the reply did not come
         if self.settle_until is not None:  # a move has been agreed and the radios are retuning
             if now < self.settle_until:  # not settled yet
@@ -1212,6 +1261,10 @@ class PythonStation:  # the link rules for one station, in Python (the reference
                 self._release(now, f"lock lost; {len(self.outbox)} message(s) not delivered")  # give up the lock
                 return None  # nothing to send
             return self._reacquire(now)  # probe again
+        if waited_for == "more":  # the frame a combined reply's burst announced was not heard (since 0.50)
+            self._say(now, "the message announced by the burst was not heard; carrying on")  # explain
+            self.my_turn = True  # this station carries on; the partner sends its frame again when no acknowledgment comes
+            return self._next(now)  # the next message, or an offer of the turn
         self.misses += 1  # a message frame or a turn offer got no reply
         if self.state == "LOCKED":  # a missed reply degrades the lock
             self.state = "DEGRADED"  # but does not drop it
@@ -1262,7 +1315,7 @@ def _build(frame):  # a frame description from the library -> its audio
     """Return the audio of the frame the compiled station described (built by the compiled transmitter)."""
     kind = frame["type"]  # which frame
     if kind == "burst":  # an acknowledgment burst (since 0.43)
-        return build_burst(BurstSays(frame["link"], frame["msg_id"], frame["part"], frame["status"], frame["want"]), level=frame.get("tones", 2 if frame.get("fast") else 0))  # built at the tones the library says (since 0.48; a fast one or a slow one before)
+        return build_burst(BurstSays(frame["link"], frame["msg_id"], frame["part"], frame["status"], frame["want"], bool(frame.get("more", False))), level=frame.get("tones", 2 if frame.get("fast") else 0))  # built at the tones the library says (since 0.48; a fast one or a slow one before)
     if kind == "ack":  # an acknowledgment
         return build_ack(frame["link"], frame["msg_id"], frame["part"], frame["status"], ChannelReport(**frame["report"]), level=frame["level"])  # built
     if kind == "ident":  # an identification
@@ -1283,7 +1336,7 @@ def _build(frame):  # a frame description from the library -> its audio
 
 _AS_TUPLES = ("history", "bulletins", "broadcasts")  # attributes whose items Python keeps as tuples
 _AS_SETS = ("worked", "refused", "done_ids", "bulletin_done")  # attributes Python keeps as sets
-_OWN = ("core", "mail", "busy", "stored", "stored_sig", "_busy_error", "power_steps", "rig", "watts")  # attributes kept here in Python, not in the library (power steps since 0.38, rig type and watts since 0.40: the library's beacon is built here with them)
+_OWN = ("core", "mail", "busy", "hearing", "stored", "stored_sig", "_busy_error", "power_steps", "rig", "watts")  # attributes kept here in Python, not in the library (power steps since 0.38, rig type and watts since 0.40: the library's beacon is built here with them)
 
 
 class CompiledStation:  # one station, its rules in the compiled library (cpp/src/station.cpp)
@@ -1292,6 +1345,7 @@ class CompiledStation:  # one station, its rules in the compiled library (cpp/sr
     def __init__(self, call, grid, levels=None, close_when_done=True):  # set up a station
         object.__setattr__(self, "core", native.compiled_station())  # the station in the library
         object.__setattr__(self, "busy", None)  # no listen-first check yet
+        object.__setattr__(self, "hearing", None)  # nobody yet says whether a Kestrel frame is arriving (since 0.50)
         object.__setattr__(self, "stored", None)  # soft bits of the last failed message frame
         object.__setattr__(self, "stored_sig", None)  # which frame that was
         object.__setattr__(self, "_busy_error", None)  # an error raised inside the check, to pass on
@@ -1321,8 +1375,11 @@ class CompiledStation:  # one station, its rules in the compiled library (cpp/sr
         audio = _build(dict(data["frame"], steps=steps, **extra))  # the audio (a beacon's header saying whether steps came first)
         if len(audio) != round(data["seconds"] * FS):  # the library's idea of its length must match
             raise RuntimeError(f"frame length mismatch: {len(audio)} samples built, {data['seconds'] * FS:.0f} expected")  # a fault, never ignored
-        listen = [BurstSays(b["link"], b["msg_id"], b["part"], b["status"], b["want"]) for b in data["listen"]] if data.get("listen") else None  # the burst it awaits, if any (since 0.43)
+        listen = [BurstSays(b["link"], b["msg_id"], b["part"], b["status"], b["want"], bool(b.get("more", False))) for b in data["listen"]] if data.get("listen") else None  # the burst it awaits, if any (since 0.43; one may say a frame follows, since 0.50)
         tx = Transmission(audio, data["kind"], data["level"], data["note"], data["delay"], listen=listen, listen_hz=float(data.get("listen_hz", 0.0)))  # the transmission
+        if data.get("lead"):  # a combined reply: an acknowledgment burst goes out before the frame (since 0.50)
+            tx.lead = np.concatenate([_build(data["lead"]), np.zeros(int(round(data["lead_gap"] * FS)))])  # the burst, then the gap
+            tx.lead_kind = "burst"  # said, for whoever runs the radio or simulates it
         return _with_lead(tx, steps)  # with its power steps if wanted
 
     def __getattr__(self, name):  # station.<name>, read from the library
@@ -1389,7 +1446,11 @@ class CompiledStation:  # one station, its rules in the compiled library (cpp/sr
     def next_wake(self): return self._ask("next_wake")  # when to poll next
     def new_contact(self): self._ask("new_contact")  # ready for another contact
     def expects_call_from(self, call, now): return self._ask("expects_call_from", call, now)  # a call asked for?
-    def poll(self, now): return self._tx(self._ask("poll", now))  # anything to send on the clock?
+    def poll(self, now):  # anything to send on the clock?
+        """Return the Transmission due now, or None; as PythonStation.poll, a frame resent for want of an acknowledgment waits while a Kestrel frame is arriving (since 0.50)."""
+        if self.hearing is not None and self.hearing() and self._ask("get", "pending") == "ack" and now >= self._ask("get", "deadline"):  # the acknowledgment is overdue, but a frame is arriving: perhaps the message of a combined reply whose burst was missed
+            return None  # let it finish before sending anything over it
+        return self._tx(self._ask("poll", now))  # what the library says
     def handle(self, result, now): return self._tx(self._ask("handle", _result_json(result), now))  # react to a frame
     def _ack(self, now, msg_id, part, status, kind, expects=None, reply_s=0.0): return self._tx(self._ask("_ack", now, msg_id, part, status, kind, expects, reply_s))  # an acknowledgment (tests)
 

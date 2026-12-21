@@ -65,6 +65,7 @@ const double kAirtimeCap = 61.0;  /* AIRTIME_CAP_S (60 until signal version 0.43
 const double kAirtimePoorCap = 91.0;  /* AIRTIME_POOR_CAP_S (90 until signal version 0.43) */
 const int kMaxParts = 8;  /* MAX_PARTS */
 const double kTurnaround = 1.0;  /* TURNAROUND_S */
+const double kCombinedGap = 0.3;  /* COMBINED_GAP_S (modem/burst.py): silence between a combined reply's burst and its message frame (since 0.50) */
 const double kReplyMargin = 3.0;  /* REPLY_MARGIN_S */
 const int kBeaconTries = 5;  /* BEACON_TRIES */
 const double kReplySlotGap = 2.4;  /* REPLY_SLOT_GAP_S */
@@ -650,6 +651,7 @@ struct KesStation {  /* its state and rules */
     double tidied = -1e9;  /* when expired mail was last looked for */
     std::string reply;  /* the last reply, until collected */
     bool bursts = true;  /* acknowledge with bursts where the rules allow (since 0.43) */
+    bool combine = true;  /* the combined reply: acknowledge a message frame and send this station's own next message frame in one transmission (since 0.50) */
     double report_at = -1e9;  /* when a full channel report last went to the partner (since 0.43) */
     double heard_time = -1e9;  /* when last_result was heard, for the age its report carries (since 0.44) */
     double clock_now = 0.0;  /* the time of the frame being handled (since 0.44) */
@@ -1014,6 +1016,13 @@ struct KesStation {  /* its state and rules */
                 out.push(burst_says(msg_id, part, status, w));  /* one */
             }  /* end of the levels */
         }  /* end of the verdicts */
+        for (long w : allowed) {  /* a combined reply: received, and a message frame of the partner's own follows the burst (since 0.50) */
+            if (combine) {  /* in use */
+                Json b = burst_says(msg_id, part, kAckOk, w);  /* received */
+                b["more"] = Json(true);  /* and a frame follows */
+                out.push(b);  /* one */
+            }  /* end of the check */
+        }  /* end of the levels */
         for (long w : allowed) {  /* or send again (number 0) */
             out.push(burst_says(0, part, kAckResend, w));  /* one */
         }  /* end of the levels */
@@ -1052,8 +1061,40 @@ struct KesStation {  /* its state and rules */
         return tx;  /* for whoever runs the radio */
     }  /* end of send */
 
-    Json ack(double now, long msg_id, long part, long status, const char *kind, const Json &expects = Json(), double reply_s = 0.0, bool burst = false) {  /* an acknowledgment: a burst, or a frame with the full report */
-        if (bursts && (burst || ((status == kAckOk || status == kAckResend) && now - report_at < kReportEvery))) {  /* a burst will do (since 0.43); "already have it" always a frame (since 0.44R2): the partner missed the earlier acknowledgment */
+    bool ready() {  /* station.py _ready: a message frame to send the partner now? (since 0.50) */
+        return (truthy(plan) && part_index < static_cast<long>(plan.items().size())) || has_traffic();  /* under way, or waiting */
+    }  /* end of ready */
+
+    bool can_combine(double now, long status) {  /* station.py _can_combine: may this acknowledgment carry this station's own next message frame? (since 0.50) */
+        if (!(combine && bursts && status == kAckOk && now - report_at < kReportEvery)) {  /* switched off, or the acknowledgment must be a frame */
+            return false;  /* a plain acknowledgment */
+        }  /* end of the check */
+        if (now - last_ident >= kIdentEvery || (truthy(move_to_hz) && can_move && !moved)) {  /* an identification or a move proposal comes first */
+            return false;  /* a plain acknowledgment */
+        }  /* end of the check */
+        return ready();  /* a message frame is ready to go */
+    }  /* end of can_combine */
+
+    Json ack_with_message(double now, long msg_id, long part) {  /* station.py _ack_with_message: the combined reply (since 0.50) */
+        long tones = burst_tones();  /* the burst's tones, as for any acknowledgment burst */
+        Json b = burst_says(msg_id, part, kAckOk, want);  /* received */
+        b["more"] = Json(true);  /* and a message frame follows */
+        b["type"] = "burst";  /* an acknowledgment burst */
+        b["tones"] = Json(tones);  /* the level of its tones */
+        b["fast"] = Json(tones > 0);  /* shorter than the slow one? */
+        double lead_s = static_cast<double>(frame_samples(b)) / kFs + kCombinedGap;  /* the burst, then the gap */
+        my_turn = true;  /* this station sends traffic of its own now */
+        Json tx = next(now);  /* its next message frame, awaiting its own acknowledgment */
+        tx["lead"] = b;  /* the burst goes out first, in the same transmission */
+        tx["lead_gap"] = Json(kCombinedGap);  /* with this much silence after it */
+        tx["note"] = "after " + std::string(tones == 0 ? "" : "L" + std::to_string(tones) + " ") + "burst; " + tx.at("note").as_text();  /* said in the log */
+        deadline += lead_s;  /* the reply is waited for from the end of the whole transmission */
+        last_activity += lead_s;  /* which is when this station was last active */
+        return tx;  /* the combined reply */
+    }  /* end of ack_with_message */
+
+    Json ack(double now, long msg_id, long part, long status, const char *kind, const Json &expects = Json(), double reply_s = 0.0, bool burst = false, bool frame = false) {  /* an acknowledgment: a burst, or a frame with the full report (`frame`: never a burst, since 0.50) */
+        if (bursts && !frame && (burst || ((status == kAckOk || status == kAckResend) && now - report_at < kReportEvery))) {  /* a burst will do (since 0.43); "already have it" always a frame (since 0.44R2): the partner missed the earlier acknowledgment */
             long tones = burst_tones();  /* one level slower than the partner asked this station for (since 0.48; until then the fast L2 burst for L3 or L4 and the slow L0 one otherwise) */
             Json b = burst_says(msg_id, part, status, want);  /* what it says */
             b["type"] = "burst";  /* an acknowledgment burst */
@@ -1312,7 +1353,8 @@ struct KesStation {  /* its state and rules */
         }  /* end of the check */
         long kind = whole(r, "frame_type");  /* what sort */
         if (!r.at("ok").as_bool()) {  /* did not decode */
-            if (text(r, "reason") == "body check failed" && (kind == kTypeLink || kind == kTypeAddressed) && locked() && pending.is_null()) {  /* a damaged message frame */
+            if (text(r, "reason") == "body check failed" && (kind == kTypeLink || kind == kTypeAddressed) && locked() && (pending.is_null() || is(pending, "more"))) {  /* a damaged message frame (also the frame a combined reply's burst announced, since 0.50) */
+                pending = Json();  /* the frame that was announced has come, damaged */
                 note(r, true);  /* a slower level asked for */
                 say(now, "frame failed its check; asking for L" + std::to_string(want) + " and a resend");  /* explain */
                 return ack(now, 0, whole(r, "part"), kAckResend, "ack");  /* ask again */
@@ -1639,6 +1681,8 @@ struct KesStation {  /* its state and rules */
             say(now, "asked to resend at L" + std::to_string(tx_level));  /* explain */
             return send_part(now);  /* again */
         }  /* end of the resend */
+        const Json *more = fields.find("more");  /* whether a message frame follows the burst (since 0.50) */
+        bool follows = more != nullptr && truthy(*more) && status == kAckOk;  /* a combined reply */
         resends = 0;  /* this frame is done */
         part_index = status == kAckHaveIt ? static_cast<long>(plan.items().size()) : part_index + 1;  /* the next frame, or all done */
         if (part_index >= static_cast<long>(plan.items().size())) {  /* the last frame */
@@ -1657,6 +1701,16 @@ struct KesStation {  /* its state and rules */
             }  /* end of the kinds */
             plan = Json::list();  /* nothing under way */
         }  /* end of the message */
+        const Json *was_burst = r.find("burst");  /* whether the acknowledgment was a burst */
+        if (combine && was_burst != nullptr && truthy(*was_burst) && status == kAckOk && !follows) {  /* a plain burst from a partner that would have sent its own message with it if it had one (since 0.50) */
+            peer_empty = true;  /* so it has nothing to send: no need to offer it the turn */
+        }  /* end of the inference */
+        if (follows) {  /* the partner is sending a message frame right now (since 0.50) */
+            pending = Json("more");  /* wait for it instead of transmitting over it */
+            my_turn = false;  /* the partner is sending: nothing of this station's goes out unasked until its frame has been dealt with */
+            deadline = now + kCombinedGap + longest_reply() + kTurnaround + reply_margin;  /* the longest frame it could be, and the usual allowance */
+            return Json();  /* nothing to send until it has arrived */
+        }  /* end of the wait */
         return next(now);  /* carry on */
     }  /* end of on_ack */
 
@@ -1790,9 +1844,13 @@ struct KesStation {  /* its state and rules */
         if (state == "IDLE") {  /* the confirmation was missed */
             state = "LOCKED";  /* the link number proves the lock */
         }  /* end of the lock */
-        if (is(pending, "confirm") || is(pending, "offer")) {  /* it answers a pending confirmation or offer */
+        if (is(pending, "confirm") || is(pending, "offer") || is(pending, "more")) {  /* it answers a pending confirmation or offer, or is the frame the partner's burst announced (since 0.50) */
             pending = Json();  /* over */
             misses = 0;  /* answering */
+        } else if (combine && is(pending, "ack")) {  /* a message while waiting for an acknowledgment: most likely a combined reply whose burst was missed (since 0.50) */
+            say(now, "partner's message heard while waiting for an acknowledgment; taking it and sending the frame again");  /* explain */
+            pending = Json();  /* stop waiting: the frame goes again with the reply */
+            misses = 0;  /* the partner is plainly there */
         } else if (!gives_way(now)) {  /* both sending */
             return false;  /* the leader carries on */
         }  /* end of the turn */
@@ -1839,6 +1897,12 @@ struct KesStation {  /* its state and rules */
                 say(now, "received message " + std::to_string(number) + ": " + pyrepr(joined.as_text().substr(0, 40)));  /* explain */
             }  /* end of the complete message */
         }  /* end of the collecting */
+        if (can_combine(now, status)) {  /* this station has a message of its own for the partner (since 0.50) */
+            return ack_with_message(now, number, whole(r, "part"));  /* acknowledge and send it in one transmission */
+        }  /* end of the combined reply */
+        if (combine && status == kAckOk && ready()) {  /* traffic is waiting but cannot follow this acknowledgment */
+            return ack(now, number, whole(r, "part"), status, "ack", Json(), 0.0, false, true);  /* a frame: a plain burst would say this station has nothing to send (since 0.50) */
+        }  /* end of the frame */
         return ack(now, number, whole(r, "part"), status, "ack");  /* acknowledge */
     }  /* end of on_message */
 
@@ -2204,6 +2268,11 @@ struct KesStation {  /* its state and rules */
             }  /* end of the check */
             return reacquire(now);  /* again */
         }  /* end of the probe */
+        if (is(waited_for, "more")) {  /* the frame a combined reply's burst announced was not heard (since 0.50) */
+            say(now, "the message announced by the burst was not heard; carrying on");  /* explain */
+            my_turn = true;  /* this station carries on; the partner sends its frame again when no acknowledgment comes */
+            return next(now);  /* the next message, or an offer of the turn */
+        }  /* end of the announced frame */
         ++misses;  /* a message frame or offer unanswered */
         if (state == "LOCKED") {  /* degrades */
             state = "DEGRADED";  /* but holds */
@@ -2330,6 +2399,7 @@ struct KesStation {  /* its state and rules */
         if (name == "available") return Json(available);  /* available */
         if (name == "answer_calls") return Json(answer_calls);  /* answers calls */
         if (name == "bursts") return Json(bursts);  /* acknowledges with bursts (since 0.43) */
+        if (name == "combine") return Json(combine);  /* uses the combined reply (since 0.50) */
         if (name == "report_at") return Json(report_at);  /* when a full report last went (since 0.43) */
         if (name == "heard_time") return Json(heard_time);  /* when the last frame from the partner was heard (since 0.44) */
         if (name == "clock_now") return Json(clock_now);  /* the time of the frame last handled (since 0.44) */
@@ -2423,6 +2493,7 @@ struct KesStation {  /* its state and rules */
         if (name == "available") { available = truthy(v); return; }  /* available */
         if (name == "answer_calls") { answer_calls = truthy(v); return; }  /* answers calls */
         if (name == "bursts") { bursts = truthy(v); return; }  /* acknowledges with bursts (since 0.43) */
+        if (name == "combine") { combine = truthy(v); return; }  /* uses the combined reply (since 0.50) */
         if (name == "report_at") { report_at = v.as_real(); return; }  /* when a full report last went (since 0.43) */
         if (name == "heard_time") { heard_time = v.as_real(); return; }  /* when the last frame from the partner was heard (since 0.44) */
         if (name == "clock_now") { clock_now = v.as_real(); return; }  /* the time of the frame last handled (since 0.44) */

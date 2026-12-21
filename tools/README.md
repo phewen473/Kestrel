@@ -195,12 +195,25 @@ python tools/burst_study.py sweep --trials 100 --noise real --fast --pool <folde
 
 `noise`: the score one search of noise alone beats one time in 1,000 (`THRESHOLD` in `modem/burst.py`). `sweep`: bursts through slow, moderate and fast fading from -26 to -14 dB: recognized, wrong verdict, wrong level (`results/burst_sweep_<noise>.csv`). `wav`: real recordings searched every 3 s as a waiting station would, to see what beats the threshold there. With `--fast` (since 0.46) the fast burst of 24 L2 tones is studied instead (`results/burst_fast_sweep_<noise>.csv`, -20 to -6 dB); `--pool` names the noise pool folder to use. With `--level N` (since 0.48) the burst of 24 tones of level N (0 to 3) is studied (`results/burst_L1_sweep_<noise>.csv`, -24 to -10 dB; `results/burst_L3_sweep_<noise>.csv`, -17 to -3 dB); `--fast` is the same as `--level 2`.
 
+## schedule_study.py - taking turns against timed windows (since 0.50)
+
+A model, not the live program: every transmission of a message exchange is put on a timeline with its real airtime, the 0.8 s it takes the stations to change direction, and the link rules' own waits, and each transmission is lost at random at the same rate for every way of working. It compares 0.48's turn-taking with transmission windows agreed at the lock (of fixed length, or ending with their transmission). It is the study behind the combined reply of 0.50: windows gain only in two-way chat, and only because the acknowledgment and the next message share a transmission.
+
+```
+python tools/schedule_study.py            # the table: four paths, three loss rates, traffic one way and both ways
+python tools/schedule_study.py --check    # the model of 0.48 beside the live timing study's 0.48 figures
+```
+
+The model leaves out changes of level and identifications, so its times are 10 to 30 % shorter than the live program's; every way of working is modeled alike, so the comparison stands.
+
 ## timing_study.py - how long a contact takes, as the live program runs it (since 0.48)
 
 ```
 python tools/timing_study.py --seeds 6
 python tools/timing_study.py --snr -11 --condition awgn --seeds 3 --verbose
 python tools/timing_study.py --python --csv results/timing.csv
+python tools/timing_study.py --each 4            # a chat: four 30-character lines each way (since 0.50)
+python tools/timing_study.py --each 4 --plain    # the same without the combined reply, as 0.48 sent it
 ```
 
 Runs whole contacts between two simulated stations through the live program itself (`live/runner.py`: the continuous receiver, the burst watch, the turnaround waits and the transmitter's key-up and key-down) on a simulated clock, so a contact of a few minutes takes about a minute to run. Q1AAAA beacons with three short messages, Q2BBBB answers with two. For each contact it reports when the beacon was identified (from its start and from its end), how long from that moment until both stations were locked, the call-up as a whole, the gap between the end of one message and the start of the next (median and mean), the time from the lock until the last message was delivered, and how many messages arrived. Without `--snr` it runs three paths: good and steady (+5 dB), fair with moderate fading (-4 dB) and weak and steady (-11 dB), and prints the mean of each. `--python` uses the Python reference stations instead of the compiled ones; `--csv` writes one row per contact. Each run has its own random numbers (`--seeds`), so fading paths vary from run to run; the steady paths do not.

@@ -12,7 +12,9 @@ bit for bit for the blanker and the Viterbi decoder, and to the last rounding pl
 If the library is missing, or won't load, or offers a different interface version, the modem
 quietly runs in pure Python, as it always has.
 
-## What is in it so far (interface version 20)
+## What is in it so far (interface version 24)
+
+Interface 24 (0.50, signal version 0.50): the combined reply. A transmission description may hold `"lead"` (an acknowledgment burst sent before the frame, saying `"more"`) and `"lead_gap"` (the silence between them, in seconds); a burst description and a listened-for burst may hold `"more"`; the station setting `combine` turns the rule on or off. Rules in `src/station.cpp`: `can_combine`, `ack_with_message`, and the `"more"` wait in `on_ack` and `timed_out`.
 
 Interface 20 (0.44, signal version 0.44): the channel report carries its age and the reporting station's noise reading. `KesFields` gains `age_s` and `noise_db` (NaN = not said); a report is 26 bits, an answer 147 and an acknowledgment 56. The compiled station stamps every report with how long ago its measurement was made, puts in the noise reading set through `"noise_db"`, and never raises its sending level on a report 4 minutes old or more; it still gives the same transmissions as the Python reference.
 
