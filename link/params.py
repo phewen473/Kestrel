@@ -39,6 +39,7 @@ ASKED_KEEP_S = 7200.0  # the level a station last asked this one to send at is r
 CALL_TRIES = 5  # times a directed call is sent without a reply before the calling station gives up
 LONG_TRAFFIC_BELOW_DB = -22.0  # inside a short-frame contact, when the partner's latest full report (no older than LONG_TRAFFIC_REPORT_S) says it hears this station at or below this SNR and asks for L0, the messages still waiting for it go as long notes instead and the contact is closed (since 0.43): below about -22 dB even L0 with retries combined and burst acknowledgments rarely carries a message
 LONG_TRAFFIC_REPORT_S = 600.0  # how old that report may be
+LONG_TRAFFIC_REPORTS = 2  # one such report is not enough (since 0.50): the switch is made after this many weak reports in a row, or after one when a transmission to the partner has also gone unanswered
 LONG_AFTER_CALLS = 2  # when the called station has lately been heard only in long frames, short calls given up after this many (L2, then L0), so a long call can follow sooner (since 0.41)
 BROADCAST_LEVEL = 0  # the speed level a broadcast to everyone is sent at unless the operator chooses another (the slowest reaches the furthest)
 BROADCAST_LIFE_HOURS = 2  # lifetime written into a broadcast frame (it is not forwarded, so the shortest value is used)

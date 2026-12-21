@@ -918,13 +918,13 @@ struct KesStation {  /* its state and rules */
         double snr = real(r, "snr_db");  /* its SNR */
         bool ok = std::isfinite(snr);  /* measured? */
         long level = ok ? supported_level(History{{snr, real(r, "fade_index"), real(r, "spread_hz")}}, levels) : 0;  /* the level it supports */
-        return report(ok ? snr : kSnrFloor, real(r, "fade_index"), real(r, "offset_hz"), level, 0.0, noise_db);  /* the report: just heard, with this station's noise (since 0.44) */
+        return report(ok ? snr : kSnrFloor, real(r, "fade_index"), real(r, "offset_hz"), level, ok ? 0.0 : std::nan(""), noise_db);  /* the report: just heard, with this station's noise (since 0.44); with no SNR reading the age is not said (since 0.50) */
     }  /* end of report_of */
 
     Json my_report(double now) {  /* the report to send back */
         bool have = !last_result.is_null();  /* a frame heard? */
         double snr = have ? real(last_result, "snr_db") : std::nan("");  /* its SNR */
-        double age = have ? std::max(now - heard_time, 0.0) : std::nan("");  /* how long ago it was heard, or not said (since 0.44) */
+        double age = have && std::isfinite(snr) ? std::max(now - heard_time, 0.0) : std::nan("");  /* how long ago it was heard; not said when nothing was heard or (since 0.50) the frame heard gave no SNR reading */
         return report(have && std::isfinite(snr) ? snr : -30.0, have ? real(last_result, "fade_index") : std::nan(""), have ? real(last_result, "offset_hz") : 0.0, want, age, noise_db);  /* readings, the level wanted, the age and this station's noise */
     }  /* end of my_report */
 

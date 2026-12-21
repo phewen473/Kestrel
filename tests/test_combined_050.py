@@ -168,3 +168,16 @@ def test_the_study_behind_it_still_says_what_it_said():  # tools/schedule_study.
     assert one_way[1] > 1.5 * one_way[0] and one_way[2] > one_way[0]  # windows cost time when one station has nothing to send
     chat = [study.run(kind, 2, 3, 2, 30, 0.0, 1, 1) for kind in ("current", "elastic")]  # three and two
     assert chat[1] < chat[0]  # and save a little when both have
+
+
+@pytest.mark.parametrize("make", KINDS)  # both kinds of station
+def test_a_report_made_without_an_snr_reading_does_not_say_its_age(make):  # the sending side of the 0.49 fault
+    """A station whose last frame heard gave no SNR reading reports the bottom of the scale with the age not said, so its partner does not take -30 dB for a measurement."""
+    from live.runner import has_reading  # the receiving side's test for a report with a reading
+    from modem import RxResult, receive  # the receiver's report, and the receiver
+    from modem.params import FRAME_TYPE_LINK  # a message frame
+    s = make("Q1AAAA", "EM92")  # a station
+    s.state, s.partner, s.link, s.allowed, s.report_at = "LOCKED", "Q2BB", 77, [0, 1, 2], -1e9  # in a contact, its full report due
+    tx = s.handle(RxResult(ok=True, frame_type=FRAME_TYPE_LINK, level=2, link=77, msg_id=5, part=0, parts=1, text="HELLO", want_level=2), 100.0)  # a message frame read, but with no SNR reading: its acknowledgment is a frame, since the full report is due
+    report = receive(tx.audio).fields["report"]  # as the partner reads it
+    assert report.snr_db == -30.0 and report.age_s != report.age_s and not has_reading(report)  # bottom of the scale, age not said: not a reading

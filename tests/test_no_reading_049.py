@@ -33,7 +33,7 @@ def test_a_lock_made_on_an_empty_report_keeps_its_short_messages():  # the Decem
     s = PythonStation("Q1AAAA", "EM93")  # this station
     s.state, s.partner = "LOCKED", "Q2BB"  # locked with the partner
     s.queue("new signal processor is working a lot better!", "Q2BB")  # the chat lines waiting
-    s.queue("Q1AAAA Pat EM93va", "Q2BB")  # (continued)
+    s.queue("Q1AAAA Name FN00aa", "Q2BB")  # (continued)
     got = their_report(s, _answer(NO_READING), "Q1AAAA")  # what the live loop keeps from the answer
     reported = None if got is None else (1000.0 - got[2], got[0], got[1])  # dated as live/runner.py dates it
     assert traffic_too_weak(s, object(), reported, 1000.0) is None  # the lock stays and the lines go as short frames
@@ -45,7 +45,8 @@ def test_a_real_weak_reading_still_moves_traffic_to_long_notes():  # the rule it
     s.queue("WAITING", "Q2BB")  # traffic for the partner
     got = their_report(s, _answer(ChannelReport(-26.0, 0.5, 0.0, 0, 0.0, -20.0)), "Q1AAAA")  # a real reading, made just now
     assert got == (-26.0, 0, 0.0)  # kept
-    assert traffic_too_weak(s, object(), (1000.0 - got[2], got[0], got[1]), 1000.0) == "Q2BB"  # weak: long notes
+    assert traffic_too_weak(s, object(), (1000.0 - got[2], got[0], got[1]), 1000.0) is None  # weak, but one report on a working link: short frames go on (since 0.50)
+    assert traffic_too_weak(s, object(), (1000.0 - got[2], got[0], got[1]), 1000.0, 2) == "Q2BB"  # borne out by a second weak report: long notes
 
 
 def test_has_reading_tells_an_empty_report_from_a_measurement():  # one rule for the runner, the contact bar and the prediction check

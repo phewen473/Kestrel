@@ -10,7 +10,7 @@ import time  # the real clock
 
 import numpy as np  # finite-number checks (since 0.43)
 
-from link.params import LONG_AFTER_CALLS, LONG_TRAFFIC_BELOW_DB, LONG_TRAFFIC_REPORT_S, TURNAROUND_S  # short calls before a long call, to a station heard only in long frames (since 0.41); pause between hearing a frame and replying
+from link.params import LONG_AFTER_CALLS, LONG_TRAFFIC_BELOW_DB, LONG_TRAFFIC_REPORT_S, LONG_TRAFFIC_REPORTS, TURNAROUND_S  # short calls before a long call, to a station heard only in long frames (since 0.41); pause between hearing a frame and replying
 from modem.levels import level_name  # L0 to L4, or LB
 from modem.powersteps import SECONDS as POWER_STEPS_S  # how long the power steps before a beacon last (since 0.38)
 from modem.params import PREAMBLE_TONES as ALL_PATTERN_TONES, SIGNAL_VERSION  # the signature pattern's tone count, and the signal version this program reads (for the near-miss line, since 0.44)
@@ -220,7 +220,7 @@ def their_report(station, result, own_call):  # the partner's report of this sta
     report = fields.get("report") if result.ok and not getattr(result, "burst", False) else None  # its full report
     if not has_reading(report):  # none, or no reading (its age not said, since 0.49)
         return None  # nothing
-    mine =(result.frame_type == FRAME_TYPE_ACK and station.partner and fields.get("link") == station.link) or (result.frame_type == FRAME_TYPE_ANSWER and fields.get("dest") == own_call)  # about this station
+    mine = (result.frame_type == FRAME_TYPE_ACK and station.partner and fields.get("link") == station.link) or (result.frame_type == FRAME_TYPE_ANSWER and fields.get("dest") == own_call)  # about this station
     return (float(report.snr_db), int(report.want_level), float(report.age_s)) if mine else None  # the reading, the level asked for, and its age (since 0.44)
 
 
@@ -245,13 +245,21 @@ def report_extras(report):  # the age and noise a channel report carries, in wor
     return words  # the words
 
 
-def traffic_too_weak(station, notes, report, now):  # short frames cannot carry the traffic: use long notes? (since 0.43)
-    """Return the partner's callsign when the waiting messages for it should go as long notes instead: this station is in a short-frame contact with traffic for the partner, and the partner's latest full report (`report`: time, SNR, level asked for), no older than LONG_TRAFFIC_REPORT_S, is at or below LONG_TRAFFIC_BELOW_DB at L0. Otherwise None."""
+def weak_report(report):  # does a partner's report say short frames barely reach it? (since 0.50)
+    """Return True when `report` (time, SNR, level asked for) is at or below LONG_TRAFFIC_BELOW_DB and asks for L0."""
+    return report is not None and report[1] <= LONG_TRAFFIC_BELOW_DB and report[2] == 0  # weak, and nothing faster than L0 asked for
+
+
+def traffic_too_weak(station, notes, report, now, weak_run=1):  # short frames cannot carry the traffic: use long notes? (since 0.43)
+    """Return the partner's callsign when the waiting messages for it should go as long notes instead: this station is in a short-frame contact with traffic for the partner, and the partner's latest full report (`report`: time, SNR, level asked for), no older than LONG_TRAFFIC_REPORT_S, is at or below LONG_TRAFFIC_BELOW_DB at L0, and (since 0.50) either it is the `weak_run`-th such report in a row with weak_run at least LONG_TRAFFIC_REPORTS, or a transmission to the partner has gone unanswered. Otherwise None."""
     if notes is None or report is None or station.state not in LOCKED_STATES or not station.partner:  # no long notes, no report, or no contact
         return None  # carry on
     when, snr, want = report  # the report
     if now - when > LONG_TRAFFIC_REPORT_S or snr > LONG_TRAFFIC_BELOW_DB or want != 0:  # stale, or strong enough
         return None  # carry on
+    failing = station.state in ("DEGRADED", "REACQUIRE") or (getattr(station, "misses", 0) or 0) > 0  # a transmission to the partner has gone unanswered, or a frame has failed
+    if weak_run < LONG_TRAFFIC_REPORTS and not failing:  # one weak report on a link that is otherwise working (since 0.50: on December 10, 2026 a single report moved two chat lines to 37 minutes of long notes seconds after a lock whose confirmation had just been answered)
+        return None  # carry on with short frames until a second report, or a missed reply, bears it out
     return station.partner if has_traffic_for(station, station.partner) else None  # only with messages waiting for it
 
 
@@ -464,6 +472,7 @@ def run_station(station, source, sink, ptt, say=print, limit_s=None, stay_on=Fal
     gave_up = [None]  # a callsign the short calls just failed to reach, for a long call to follow (in a list so the loop can change it; since 0.41)
     inbox_seen = [0]  # how many received messages the idle watch has looked at (since 0.41)
     reported = [None]  # the partner's latest full report of this station: (time, SNR, level asked for) (since 0.43)
+    weak_run = [0, ""]  # how many weak full reports in a row the partner has sent, and which partner (since 0.50)
     stash = []  # frames the receiver completed inside transmit(), for the main loop to take up (since 0.46R1)
     free_at = [0.0]  # the moment (time.monotonic) before which nothing may be sent: the end of the frame just read, plus the turnaround pause when the transmission is a reply to it (since 0.46R1)
 
@@ -545,6 +554,8 @@ def run_station(station, source, sink, ptt, say=print, limit_s=None, stay_on=Fal
             got = their_report(station, result, station.call)  # the partner's report of this station, if the frame carries one (since 0.43)
             if got is not None:  # it does
                 reported[0] = (now() - got[2], got[0], got[1])  # the latest, dated when the partner made the measurement rather than when the frame arrived (since 0.44)
+                same = weak_run[1] == station.partner  # the run so far is this partner's
+                weak_run[:] = [(weak_run[0] if same else 0) + 1 if weak_report(reported[0]) else 0, station.partner]  # one more weak report in a row, or the run is broken (since 0.50)
             if not late and result.ok and bursts.waiting and (getattr(result, "link", -1) == station.link or (result.origin and result.origin == station.partner)):  # the partner's frame was read: the burst wait is over (since 0.43)
                 bursts.disarm()  # a burst found later would be stale
             reply = None if late else station.handle(result, now() + getattr(heard, "remaining", 0) / FS)  # what the link rules say to do; they are given the time the frame ends, as they always were, so every wait they set still runs from there
@@ -602,10 +613,10 @@ def run_station(station, source, sink, ptt, say=print, limit_s=None, stay_on=Fal
         tx = station.poll(now()) if time.monotonic() >= free_at[0] else None  # anything to send without having heard something? (not asked while the frame just read is still on the air: the link rules have been told it ended, and their clock must not run behind that; since 0.46R1)
         if tx is not None:  # yes
             transmit(tx)  # send it
-        weak = traffic_too_weak(station, notes, reported[0], now())  # short frames are not reaching the partner (since 0.43)
+        weak = traffic_too_weak(station, notes, reported[0], now(), weak_run[0])  # short frames are not reaching the partner (since 0.43; since 0.50 only on a second weak report or a missed reply)
         if weak:  # its report says so
             moved = hand_to_notes(station, notes, weak, now())  # the waiting messages become long notes
-            reported[0] = None  # acted on
+            reported[0], weak_run[0] = None, 0  # acted on
             if moved:  # some were moved
                 stamp(f"{weak} hears this station at {LONG_TRAFFIC_BELOW_DB:.0f} dB or less: waiting messages go as long notes; closing the short contact")  # tell the operator
                 notes.events.extend(moved)  # shown like any other hand-over

@@ -24,5 +24,7 @@ modem/_native/
 # the finished setup program is kept in install/ and in Git (the current version only, since 0.38R1)
 # the propagation engine, built by tools/build_prop.py (the installer builds its own)
 live/_prop/
+# recordings and logs kept while chasing a fault (local records)
+DEBUG/
 # run logs from the study tools (local records, not results)
 results/*.log

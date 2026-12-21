@@ -123,10 +123,14 @@ def test_long_notes_take_over_when_the_partner_hears_too_little():  # the switch
     s.state, s.partner = "LOCKED", "Q2BB"  # in a contact
     s.queue("WAITING", "Q2BB")  # traffic for the partner
     notes = object()  # long notes are available
-    assert traffic_too_weak(s, notes, (100.0, -24.0, 0), 200.0) == "Q2BB"  # weak, fresh, L0: switch
-    assert traffic_too_weak(s, notes, (100.0, -18.0, 0), 200.0) is None  # strong enough
-    assert traffic_too_weak(s, notes, (100.0, -24.0, 0), 800.0) is None  # report too old
-    assert traffic_too_weak(s, None, (100.0, -24.0, 0), 200.0) is None  # no long notes
+    assert traffic_too_weak(s, notes, (100.0, -24.0, 0), 200.0) is None  # weak, fresh, L0, but one report on a working link: not yet (since 0.50)
+    assert traffic_too_weak(s, notes, (100.0, -24.0, 0), 200.0, 2) == "Q2BB"  # the second weak report in a row: switch
+    s.state = "DEGRADED"  # a reply has been missed
+    assert traffic_too_weak(s, notes, (100.0, -24.0, 0), 200.0) == "Q2BB"  # one weak report and a missed reply: switch
+    s.state = "LOCKED"  # the link is working again
+    assert traffic_too_weak(s, notes, (100.0, -18.0, 0), 200.0, 2) is None  # strong enough
+    assert traffic_too_weak(s, notes, (100.0, -24.0, 0), 800.0, 2) is None  # report too old
+    assert traffic_too_weak(s, None, (100.0, -24.0, 0), 200.0, 2) is None  # no long notes
 
 
 def test_live_loop_takes_a_burst_as_the_acknowledgment():  # live/runner.py with stand-in audio

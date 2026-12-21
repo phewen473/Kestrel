@@ -395,14 +395,14 @@ class PythonStation:  # the link rules for one station, in Python (the reference
         self.log.append(f"{now:7.1f}s {self.call}: {text}")  # time, who, what
 
     def _report_of(self, result):  # a channel report on one frame, outside any contact
-        return ChannelReport(result.snr_db if np.isfinite(result.snr_db) else float(SNR_FLOOR_DB), result.fade_index, result.offset_hz, supported_level([_reading(result)], self.levels) if np.isfinite(result.snr_db) else 0, 0.0, self.noise_db)  # how it was heard (just now), the level it supports, and this station's noise (since 0.44)
+        return ChannelReport(result.snr_db if np.isfinite(result.snr_db) else float(SNR_FLOOR_DB), result.fade_index, result.offset_hz, supported_level([_reading(result)], self.levels) if np.isfinite(result.snr_db) else 0, 0.0 if np.isfinite(result.snr_db) else float("nan"), self.noise_db)  # how it was heard (just now), the level it supports, and this station's noise (since 0.44); with no SNR reading the age is not said, so the bottom of the scale is not taken for a measurement (since 0.50)
 
     def _report(self, now):  # the channel report to send back
         result = self.last_result  # the frame heard most recently
         snr_db = result.snr_db if result is not None and np.isfinite(result.snr_db) else -30.0  # its SNR, or the bottom of the scale when unknown
         fade = result.fade_index if result is not None else float("nan")  # its fading index
         offset = result.offset_hz if result is not None else 0.0  # its frequency offset
-        age = max(now - self.heard_time, 0.0) if result is not None else float("nan")  # how long ago it was heard, or not said (since 0.44)
+        age = max(now - self.heard_time, 0.0) if result is not None and np.isfinite(result.snr_db) else float("nan")  # how long ago it was heard; not said when nothing was heard or (since 0.50) the frame heard gave no SNR reading: the -30 dB sent then is the bottom of the scale, not a measurement
         return ChannelReport(snr_db, fade, offset, self.want, age, self.noise_db)  # the measurements, the level this station asks for, their age and this station's noise
 
     def _trusted_want(self, report):  # the level a received report may set (since 0.44)
